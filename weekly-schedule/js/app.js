@@ -20,7 +20,7 @@ export const ST = {
 };
 const WORKLIKE = ["work", "am", "pm", "qtr"];
 const SLOT_NAMES = ["출근", "오전", "오후", "퇴근"];
-const FIELDS = ["status", "slots", "reason", "memo", "time", "substFor", "substLabel", "event", "credit", "by"];
+const FIELDS = ["status", "slots", "reason", "memo", "time", "substFor", "substLabel", "substPlan", "event", "credit", "by"];
 
 /* ───────── 전역 상태 ───────── */
 export const S = {
@@ -62,10 +62,17 @@ export function dayInfo(d) {
 }
 const days = () => weekDays(S.monday).map(dayInfo);
 
+// 남은 대체휴무 = 안 쓴 적립 − 아직 근무로 갚지 않은 선사용
 export function balance(mid, exceptCreditUsedOn) {
-  return S.credits.filter((c) => c.memberId === mid && (!c.usedOn || c.usedOn === exceptCreditUsedOn))
-    .reduce((a, c) => a + Number(c.amount || 0), 0);
+  let n = 0;
+  for (const c of S.credits) {
+    if (c.memberId !== mid) continue;
+    if (c.advance) { if (!c.settledBy && c.date !== exceptCreditUsedOn) n -= Number(c.amount || 1); }
+    else if (!c.usedOn || c.usedOn === exceptCreditUsedOn) n += Number(c.amount || 0);
+  }
+  return n;
 }
+const advIdOf = (mid, ds) => `${mid}_adv_${ds}`;
 const fmtAmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 function entryOf(mid, ds) { return S.week.days?.[mid]?.[ds] ?? null; }
@@ -146,7 +153,7 @@ export function buildTable({ list, forExport = false, noteRow = true }) {
       let tr = r === 0 ? `<tr class="grp">` : "<tr>";
       if (r === 0) {
         if (m.partId !== lastPart) { tr += `<td class="pt c0" rowspan="${perPart[m.partId] * rows}">${esc(m.partName ?? partName(m.partId))}</td>`; lastPart = m.partId; }
-        tr += `<td class="nm c1${mine ? " mine-nm" : ""}" rowspan="${rows}">${esc(m.name)}${!forExport && bal ? `<small>대체 잔여 ${fmtAmt(bal)}</small>` : ""}</td>`;
+        tr += `<td class="nm c1${mine ? " mine-nm" : ""}" rowspan="${rows}">${esc(m.name)}${!forExport && bal ? `<small>${bal < 0 ? `선사용 ${fmtAmt(-bal)}` : `대체 잔여 ${fmtAmt(bal)}`}</small>` : ""}</td>`;
       }
       tr += `<td class="lb c2">${SLOT_NAMES[r]}</td>${grid[r].join("")}</tr>`;
       h.push(tr);
@@ -337,11 +344,17 @@ function drawEdit() {
     }).join("") + `<datalist id="placeList">${(S.settings.places || []).map((p) => `<option value="${esc(p)}">`).join("")}</datalist>`;
   }
   if (e.status === "subst") {
-    const list = S.credits.filter((c) => c.memberId === D.mid && (!c.usedOn || c.usedOn === D.ds)).sort((x, y) => x.date.localeCompare(y.date));
-    $("eCredits").innerHTML = list.length
-      ? list.map((c) => { const d = parse(c.date); return `<button class="cr ${e.substFor === c.id ? "on" : ""}" data-c="${c.id}"><span class="rd"></span><span><b>${d.getMonth() + 1}/${d.getDate()} (${WD[d.getDay()]})</b> ${esc(c.event || "휴일근무")}</span><small>${fmtAmt(Number(c.amount))}일</small></button>`; }).join("")
-        + `<p class="muted">사용 후 남는 대체휴무: <b>${fmtAmt(Math.max(0, balance(D.mid, D.ds) - (e.substFor ? Number(S.credits.find((c) => c.id === e.substFor)?.amount || 0) : 0)))}일</b></p>`
-      : `<div class="nocr">적립된 대체휴무가 없습니다. 휴일근무를 먼저 입력하거나, 관리자에게 수동 적립을 요청하세요.</div>`;
+    const advId = advIdOf(D.mid, D.ds);
+    const adv = S.credits.find((c) => c.id === advId);
+    const list = S.credits.filter((c) => !c.advance && c.memberId === D.mid && (!c.usedOn || c.usedOn === D.ds)).sort((x, y) => x.date.localeCompare(y.date));
+    const isAdv = e.substFor === advId;
+    const picked = isAdv ? -1 : e.substFor ? Number(S.credits.find((c) => c.id === e.substFor)?.amount || 0) : 0;
+    const left = balance(D.mid, D.ds) - (isAdv ? 1 : picked);
+    $("eCredits").innerHTML =
+      list.map((c) => { const d = parse(c.date); return `<button class="cr ${e.substFor === c.id ? "on" : ""}" data-c="${c.id}"><span class="rd"></span><span><b>${d.getMonth() + 1}/${d.getDate()} (${WD[d.getDay()]})</b> ${esc(c.event || "휴일근무")}</span><small>${fmtAmt(Number(c.amount))}일</small></button>`; }).join("")
+      + `<button class="cr adv ${isAdv ? "on" : ""}" data-c="${advId}"><span class="rd"></span><span><b>⏳ 먼저 쉬고 나중에 근무</b><br><span class="muted">${adv?.settledBy ? `✅ ${esc(adv.settledDate || "")} 휴일근무로 정산됨` : "휴일근무를 입력하면 자동으로 연결됩니다"}</span></span></button>`
+      + (isAdv ? `<input id="ePlan" placeholder="나중에 근무할 일정 (선택) · 예: 1/9 입주박람회" value="${esc(e.substPlan || "")}">` : "")
+      + `<p class="muted" style="margin-top:6px">${list.length ? "" : "적립된 대체휴무가 없어도 ⏳ 선사용으로 쉴 수 있어요. "}저장 후 남는 대체휴무: <b class="${left < 0 ? "neg" : ""}">${fmtAmt(left)}일</b>${left < 0 ? " (나중에 휴일근무로 채워야 함)" : ""}</p>`;
   }
   pvNote();
 }
@@ -357,6 +370,7 @@ function readForm() {
   e.memo = $("eMemo").value.trim();
   e.time = $("eTime").value.trim();
   e.event = $("eEvent").value.trim();
+  if ($("ePlan")) e.substPlan = $("ePlan").value.trim();
 }
 function pvNote() { readForm(); $("eNotePv").textContent = noteOf(cleanEntry(D.e, D.di), D.di) || "—"; }
 
@@ -370,7 +384,11 @@ function cleanEntry(e, di) {
   if (e.status === "subst" && e.substFor) {
     o.substFor = e.substFor;
     const c = S.credits.find((x) => x.id === e.substFor);
-    if (c) o.substLabel = `${parse(c.date).getDate()}일 ${c.event || "휴일근무"}`;
+    if (e.substFor === advIdOf(D.mid, D.ds)) {
+      const w = c?.settledBy && S.credits.find((x) => x.id === c.settledBy);
+      if (e.substPlan) o.substPlan = e.substPlan;
+      o.substLabel = w ? `${parse(w.date).getDate()}일 ${w.event || "휴일근무"}` : `선사용${e.substPlan ? " · " + e.substPlan : ""}`;
+    } else if (c) o.substLabel = `${parse(c.date).getDate()}일 ${c.event || "휴일근무"}`;
     else if (e.substLabel) o.substLabel = e.substLabel;
   }
   if (workish && di.rest) { o.event = e.event; o.credit = Number(e.credit ?? 1); }
@@ -400,15 +418,35 @@ async function saveEntry(o) {
   // 1) 휴일근무 적립
   if (o && di.rest && WORKLIKE.includes(o.status) && o.credit > 0) {
     await S.store.set(`credits/${creditId}`, { memberId: mid, date: ds, event: o.event, amount: o.credit });
+    // 먼저 쉰 대체휴무(선사용)가 있으면 이 휴일근무로 자동 정산
+    if (!myCredit) {
+      const adv = S.credits.filter((c) => c.advance && c.memberId === mid && !c.settledBy).sort((a, b) => a.date.localeCompare(b.date))[0];
+      if (adv) {
+        await S.store.set(`credits/${creditId}`, { usedOn: adv.date, usedBy: mid });
+        await S.store.set(`credits/${adv.id}`, { settledBy: creditId, settledDate: ds });
+        const label = `${parse(ds).getDate()}일 ${o.event || "휴일근무"}`;
+        try { await S.store.set(`weeks/${weekId(mondayOf(parse(adv.date)))}`, { days: { [mid]: { [adv.date]: { substLabel: label } } } }); } catch {}
+        S.saveMsg = `저장 · ${adv.date.slice(5).replace("-", "/")}에 먼저 쉰 대체휴무와 연결했습니다`;
+      }
+    }
   } else if (myCredit) {
     if (myCredit.usedOn) toast(`이 날 적립분은 ${myCredit.usedOn}에 이미 사용됨 · 관리자 확인 필요`, 3500);
     else await S.store.del(`credits/${creditId}`);
   }
   // 2) 대체휴무 사용 연결
+  const advId = advIdOf(mid, ds);
   if (prev?.status === "subst" && prev.substFor && (o?.status !== "subst" || o.substFor !== prev.substFor)) {
-    await S.store.set(`credits/${prev.substFor}`, { usedOn: DELETE, usedBy: DELETE });
+    if (prev.substFor === advId) {
+      // 선사용 취소: 연결됐던 휴일근무 적립은 다시 미사용으로
+      const adv = S.credits.find((c) => c.id === advId);
+      if (adv?.settledBy) await S.store.set(`credits/${adv.settledBy}`, { usedOn: DELETE, usedBy: DELETE });
+      if (adv) await S.store.del(`credits/${advId}`);
+    } else await S.store.set(`credits/${prev.substFor}`, { usedOn: DELETE, usedBy: DELETE });
   }
-  if (o?.status === "subst") await S.store.set(`credits/${o.substFor}`, { usedOn: ds, usedBy: mid });
+  if (o?.status === "subst") {
+    if (o.substFor === advId) await S.store.set(`credits/${advId}`, { memberId: mid, date: ds, advance: true, amount: 1, event: o.substPlan || "" });
+    else await S.store.set(`credits/${o.substFor}`, { usedOn: ds, usedBy: mid });
+  }
   // 대신 입력이면 입력자 이름을 남김
   if (o && S.role !== "admin" && mid !== S.me) o.by = S.members.find((m) => m.id === S.me)?.name ?? "";
   // 3) 주간 문서 저장 (처음 저장할 때 그 주 명단을 고정)
@@ -434,7 +472,7 @@ async function onSave() {
   const err = validate(o, D.di);
   if (err) { $("eErr").textContent = err; return; }
   $("eSave").disabled = true;
-  try { await saveEntry(o); $("mEdit").hidden = true; toast("저장했습니다"); render(); }
+  S.saveMsg = ""; try { await saveEntry(o); $("mEdit").hidden = true; toast(S.saveMsg || "저장했습니다", S.saveMsg ? 3500 : 2200); render(); }
   catch (e) { console.error(e); $("eErr").textContent = "저장 실패: " + (e.code || e.message); }
   finally { $("eSave").disabled = false; }
 }

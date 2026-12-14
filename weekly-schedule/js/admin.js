@@ -164,8 +164,8 @@ function credits() {
   <div style="display:flex;flex-wrap:wrap;gap:6px">${mem.map((m) => `<span class="tag ${balance(m.id) ? "blue" : ""}">${esc(m.name)} ${fmtAmt(balance(m.id))}일</span>`).join("")}</div>
   <div class="lbl">적립 내역 (휴일근무 입력 시 자동 적립)</div>
   <table class="atbl"><thead><tr><th>사원</th><th>근무일</th><th>내용</th><th>일수</th><th>사용</th><th></th></tr></thead><tbody>
-  ${list.map((c) => `<tr data-id="${c.id}"><td>${esc(name(c.memberId))}</td><td>${c.date}</td><td>${esc(c.event || "")}</td><td>${fmtAmt(Number(c.amount))}</td>
-    <td>${c.usedOn ? `<span class="tag">${c.usedOn} 사용</span>` : `<span class="tag blue">미사용</span>`}</td>
+  ${list.map((c) => `<tr data-id="${c.id}"><td>${esc(name(c.memberId))}</td><td>${c.date}${c.advance ? " (쉰 날)" : ""}</td><td>${esc(c.event || (c.advance ? "나중에 근무 예정" : ""))}</td><td>${fmtAmt(Number(c.amount))}</td>
+    <td>${c.advance ? (c.settledBy ? `<span class="tag">선사용 · ${c.settledDate} 근무로 정산</span>` : `<span class="tag red">선사용 · 근무 대기</span>`) : c.usedOn ? `<span class="tag">${c.usedOn} 사용</span>` : `<span class="tag blue">미사용</span>`}</td>
     <td><button class="btn sm danger" data-a="del">삭제</button></td></tr>`).join("") || `<tr><td colspan="6" class="muted" style="padding:12px">없음</td></tr>`}
   </tbody></table>
   <div class="lbl">수동 적립 (앱 쓰기 전 이미 쌓인 대체휴무 등)</div>
