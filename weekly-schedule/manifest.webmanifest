@@ -1,0 +1,17 @@
+{
+  "name": "대외영업 주간 활동 일정",
+  "short_name": "주간일정",
+  "description": "대외영업 담당별 주간 활동 일정 입력·조회",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1b2a4a",
+  "theme_color": "#1b2a4a",
+  "icons": [
+    { "src": "../shared/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "../shared/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "../shared/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

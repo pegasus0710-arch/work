@@ -476,3 +476,13 @@ table.ws{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed
   .mnavbar .minp{color:#9ff0c4}
   .mnavbar .minp.active i{background:#f2c94c;color:var(--navy)}
 }
+
+/* ───────── 앱 설치 ───────── */
+.installbtn{margin-top:26px;width:100%;padding:13px;border-radius:12px;border:1.5px dashed rgba(255,255,255,.35);color:#fff;font-weight:700;font-size:14.5px;background:rgba(255,255,255,.06)}
+.installbtn:active{background:rgba(255,255,255,.14)}
+.iossteps{margin:12px 4px 6px 22px;display:grid;gap:12px;font-size:15px;line-height:1.5}
+.iossteps b{color:var(--navy)}
+.ios-share{display:inline-block;border:1.5px solid var(--blue);color:var(--blue);border-radius:5px;padding:0 5px;font-size:12px}
+.morelist [data-install]{background:#e9f8f0;color:#14532d}
+/* 앱으로 실행 시 상단 상태바 영역 */
+@media (display-mode: standalone){ .top{padding-top:calc(8px + env(safe-area-inset-top))} .gate{padding-top:calc(36px + env(safe-area-inset-top))} }

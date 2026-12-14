@@ -5,6 +5,7 @@ import { WD, fmt, parse, addDays, mondayOf, weekId, weekLabel, weekDays, md } fr
 import { openAdmin } from "./admin.js";
 import { initCalendar, openCalendar } from "./calendar.js";
 import { renderMonth, bindMonth } from "./month.js";
+import { initInstall } from "./install.js";
 
 /* ───────── 상태 정의 ───────── */
 export const ST = {
@@ -763,6 +764,7 @@ armBack();
 /* ───────── 시작 ───────── */
 (async function main() {
   bind();
+  initInstall();
   S.store = await createStore("weekly");
   S.holidays = await loadHolidays("..");
   $("demoNote").hidden = !S.store.demo;
