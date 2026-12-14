@@ -733,6 +733,33 @@ function bind() {
   }));
 }
 
+
+/* ───────── 뒤로가기: 앱을 바로 나가지 않고 한 단계씩 ───────── */
+// 열린 창 → 입력 모드 → 일자별·월간 → 주간 표 순서로 닫고, 맨 처음 화면에서는 두 번 눌러야 나감
+let lastBackAt = 0;
+function backStep() {
+  const vis = (id) => { const el = document.getElementById(id); return el && !el.hidden; };
+  if (vis("calPop")) { $("calPop").hidden = true; return true; }
+  if (vis("pinSheet")) { $("pinCancel").click(); return true; }
+  for (const id of ["mEdit", "mExport", "mMore", "mAdmin"]) {
+    if (vis(id)) { $(id).querySelector("[data-close]").click(); if (vis(id)) { /* 저장 안 한 입력 취소 → 그대로 둠 */ } return true; }
+  }
+  if (vis("scrMain")) {
+    if (S.inputMode) { $("btnInputDone").click(); return true; }
+    if (S.view !== "week") { S.view = "week"; render(); window.scrollTo({ top: 0 }); return true; }
+  }
+  return false;
+}
+function armBack() { history.pushState({ wsGuard: Date.now() }, ""); }
+window.addEventListener("popstate", () => {
+  if (backStep()) { armBack(); return; }
+  if (Date.now() - lastBackAt < 2000) { history.back(); return; } // 2초 안에 한 번 더 → 나가기
+  lastBackAt = Date.now();
+  toast("뒤로 버튼을 한 번 더 누르면 나갑니다", 2000);
+  armBack();
+});
+armBack();
+
 /* ───────── 시작 ───────── */
 (async function main() {
   bind();
