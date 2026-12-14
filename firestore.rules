@@ -3,8 +3,8 @@ rules_version = '2';
 // 아래 두 이메일을 shared/firebase-config.js 의 TEAM_EMAIL / ADMIN_EMAIL 과 똑같이 바꾸세요.
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isAdmin() { return request.auth != null && request.auth.token.email == "admin@example.com"; }
-    function isTeam()  { return request.auth != null && (request.auth.token.email == "team@example.com" || isAdmin()); }
+    function isAdmin() { return request.auth != null && request.auth.token.email == "goraebab@kakao.com"; }
+    function isTeam()  { return request.auth != null && (request.auth.token.email == "team.weekly@gmail.com" || isAdmin()); }
     function onlyChanges(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
 
     // ── 주간 활동 일정 (weekly-schedule) ──

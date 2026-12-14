@@ -7,15 +7,15 @@
 // apiKey 가 비어 있으면 서버 없이 "데모 모드"(이 브라우저에만 저장)로 동작합니다.
 // ─────────────────────────────────────────────────────────────
 export const firebaseConfig = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: "",
+  apiKey: "AIzaSyBoUm_9gndeq1pE6QKRy3QVJqIQUqMIGSw",
+  authDomain: "work-app-8b738.firebaseapp.com",
+  projectId: "work-app-8b738",
+  storageBucket: "work-app-8b738.firebasestorage.app",
+  messagingSenderId: "774656142916",
+  appId: "1:774656142916:web:ca3ac939d0d4e4d4921611",
 };
 
-export const TEAM_EMAIL = "team@example.com";
-export const ADMIN_EMAIL = "admin@example.com";
+export const TEAM_EMAIL = "team.weekly@gmail.com";
+export const ADMIN_EMAIL = "goraebab@kakao.com";
 
 export const DEMO_MODE = !firebaseConfig.apiKey;
