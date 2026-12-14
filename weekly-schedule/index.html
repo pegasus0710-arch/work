@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#1b2a4a">
+<title>대외영업 주간 활동 일정</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" crossorigin="anonymous">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js" defer></script>
+</head>
+<body>
+
+<!-- 1. 팀 비번 / 관리자 로그인 -->
+<section id="scrLogin" class="screen gate" hidden>
+  <div class="gatebox">
+    <div class="gicon">📅</div>
+    <h1>대외영업 주간 활동 일정</h1>
+    <p class="muted" id="demoNote" hidden>데모 모드 · 팀 비번 <b>demo</b> / 관리자 비번 <b>admin</b></p>
+    <form id="fTeam">
+      <input type="password" id="teamPw" placeholder="팀 비밀번호" autocomplete="current-password" required>
+      <button class="btn pri wide">들어가기</button>
+    </form>
+    <details class="admlogin">
+      <summary>관리자 로그인</summary>
+      <form id="fAdmin">
+        <input type="email" id="admEmail" placeholder="관리자 이메일" autocomplete="username">
+        <input type="password" id="admPw" placeholder="관리자 비밀번호" autocomplete="current-password" required>
+        <button class="btn wide">관리자로 들어가기</button>
+        <button type="button" class="link" id="btnAdmReset">비밀번호를 잊었어요 (이메일로 재설정)</button>
+      </form>
+    </details>
+    <p class="err" id="loginErr"></p>
+  </div>
+</section>
+
+<!-- 2. 이름 + PIN -->
+<section id="scrWho" class="screen gate" hidden>
+  <div class="gatebox">
+    <h2 id="whoTitle">누구세요?</h2>
+    <p class="muted" id="whoSub">본인 이름을 고르고 PIN 4자리를 입력하세요</p>
+    <div class="who" id="whoList"></div>
+    <div class="dots" id="pinDots"><i></i><i></i><i></i><i></i></div>
+    <p class="err" id="pinErr"></p>
+    <div class="pad" id="pinPad"></div>
+    <button class="link" id="btnViewOnly">보기만 하기 (편집 안 함)</button>
+    <button class="link" id="btnLogout1">로그아웃</button>
+  </div>
+</section>
+
+<!-- 3. 메인 -->
+<section id="scrMain" class="screen" hidden>
+  <header class="top">
+    <div class="brand">대외영업 주간 활동 일정<small id="demoBadge" hidden>데모 모드</small></div>
+    <div class="wknav">
+      <button class="ib" id="prevW" aria-label="이전 주">◀</button>
+      <div class="wkt"><b id="wkLabel"></b><span id="wkRange"></span></div>
+      <button class="ib" id="nextW" aria-label="다음 주">▶</button>
+      <label class="ib cal" title="날짜로 이동">📅<input type="date" id="datePick"></label>
+      <button class="ib today" id="btnToday">이번 주</button>
+    </div>
+    <div class="sp"></div>
+    <div class="prog"><span id="progTxt"></span><div class="bar"><i id="progBar"></i></div></div>
+    <div class="tools">
+      <button class="btn ghost" id="btnCopyLast">⧉ 지난주 복사</button>
+      <button class="btn yel" id="btnExport">⬇ 이미지 출력</button>
+      <button class="btn ghost" id="btnAdmin" hidden>⚙ 관리</button>
+      <button class="btn ghost user" id="btnUser"></button>
+    </div>
+  </header>
+
+  <div class="bar2">
+    <div class="seg" id="segView">
+      <button data-v="week" class="on">주간 표</button>
+      <button data-v="day">일자별</button>
+    </div>
+    <div class="chips" id="filterChips"></div>
+    <span class="lockmsg" id="lockMsg" hidden>🔒 마감된 주차 · 관리자만 수정</span>
+  </div>
+
+  <main id="viewWeek" class="card tablecard">
+    <div class="legend">
+      <b>범례</b>
+      <span><i class="c-dh"></i>대체휴무</span><span><i class="c-yc"></i>연차</span><span><i class="c-gg"></i>공가</span>
+      <span><i class="c-half"></i>반차·반반차</span><span><i class="c-hw"></i>휴일근무(대체 적립)</span><span><i class="c-empty"></i>미입력</span>
+      <span class="r" id="legendRight"></span>
+    </div>
+    <div class="tscroll" id="weekTableWrap"></div>
+  </main>
+
+  <main id="viewDay" class="dayview" hidden>
+    <div class="strip" id="dayStrip"></div>
+    <div class="sum" id="daySum"></div>
+    <div class="dlist" id="dayList"></div>
+  </main>
+</section>
+
+<!-- 편집창 -->
+<div class="modal" id="mEdit" hidden>
+  <div class="sheet">
+    <div class="grab"></div>
+    <div class="mh"><div><h3 id="eTitle"></h3><p class="muted" id="eSub"></p></div><button class="x" data-close>✕</button></div>
+    <div class="lbl">상태</div>
+    <div class="st" id="eStatus"></div>
+    <div id="eRestWork" class="box hw" hidden>
+      <div class="lbl">휴일 근무 내용 <em>*</em></div>
+      <input id="eEvent" placeholder="예: 웨딩박람회">
+      <div class="lbl">대체휴무 적립</div>
+      <div class="seg sm" id="eCredit"><button data-a="1" class="on">1일</button><button data-a="0.5">0.5일</button><button data-a="0">적립 안 함</button></div>
+    </div>
+    <div id="eSlotsBox">
+      <div class="lbl row">장소 / 일정 <button class="link" id="eSame">↓ 출근값으로 전체 동일</button></div>
+      <div id="eSlots"></div>
+      <div id="eTimeBox" hidden><div class="lbl">반반차 시간 <em>*</em></div><input id="eTime" placeholder="예: 09~11시"></div>
+    </div>
+    <div id="eSubstBox" hidden>
+      <div class="lbl">대체할 근무일 선택 <em>*</em></div>
+      <div id="eCredits"></div>
+    </div>
+    <div id="eReasonBox">
+      <div class="lbl" id="eReasonLbl">사유</div>
+      <input id="eReason" placeholder="">
+    </div>
+    <div class="lbl">메모 (특이사항에 같이 표시)</div>
+    <input id="eMemo" placeholder="선택">
+    <p class="pv">특이사항 표시: <b id="eNotePv">—</b></p>
+    <p class="err" id="eErr"></p>
+    <div class="act">
+      <button class="btn" id="eClear">비우기</button>
+      <button class="btn" id="ePrev">어제 일정 복사</button>
+      <button class="btn pri" id="eSave">저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- 출력창 -->
+<div class="modal" id="mExport" hidden>
+  <div class="sheet wide">
+    <div class="mh"><div><h3>이미지 출력</h3><p class="muted" id="xSub"></p></div><button class="x" data-close>✕</button></div>
+    <div class="opt"><span>포함 인원</span><b id="xCount"></b><small class="muted">보기 필터와 상관없이 항상 전원 · 파트 순서 → 사원 순서</small></div>
+    <div class="opt"><span>특이사항 줄</span><div class="seg sm" id="xNote"><button data-v="1" class="on">표시</button><button data-v="0">숨김</button></div></div>
+    <div class="warn" id="xWarn" hidden></div>
+    <div class="xprev"><img id="xImg" alt="출력 미리보기"></div>
+    <div class="act">
+      <button class="btn" id="xCopy">클립보드 복사 (메일 붙여넣기)</button>
+      <button class="btn" id="xShare">공유</button>
+      <button class="btn pri" id="xSave">PNG 저장</button>
+    </div>
+  </div>
+</div>
+<div id="exportStage" aria-hidden="true"></div>
+
+<!-- 관리자창 -->
+<div class="modal" id="mAdmin" hidden>
+  <div class="sheet wide tall">
+    <div class="mh"><div><h3>관리자</h3><p class="muted">구성원 · 파트 · 휴일 · 대체휴무 · 주차 관리</p></div><button class="x" data-close>✕</button></div>
+    <div class="tabs" id="aTabs">
+      <button data-t="members" class="on">구성원</button><button data-t="parts">파트</button>
+      <button data-t="holidays">휴일</button><button data-t="credits">대체휴무</button><button data-t="week">주차 관리</button>
+    </div>
+    <div id="aBody"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
