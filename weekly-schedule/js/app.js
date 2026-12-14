@@ -14,7 +14,7 @@ export const ST = {
   pm:       { label: "오후반차", reason: "사유 (선택)" },
   qtr:      { label: "반반차",   reason: "사유 (선택)" },
   annual:   { label: "연차", off: true, reason: "사유 (선택)" },
-  official: { label: "공가", off: true, reason: "사유 (필수) · 예: 예비군, 건강검진", reasonReq: true },
+  official: { label: "공가", off: true, reason: "공가 사유 · 예: 예비군, 건강검진", reasonReq: true },
   subst:    { label: "대체휴무", off: true, reason: "사유 (선택)" },
   off:      { label: "휴무", off: true },
 };
@@ -309,6 +309,7 @@ function openEdit(mid, ds) {
   D = { mid, ds, di, prev: cur ? structuredClone(cur) : null,
     e: cur ? structuredClone(cur) : di.rest ? { status: "off" } : { status: "work", slots: ["", "", "", ""] } };
   if (!D.e.slots) D.e.slots = ["", "", "", ""];
+  if (D.e.reason) { D.e.memo = [D.e.reason, D.e.memo].filter(Boolean).join(" · "); delete D.e.reason; } // 예전 '사유'는 메모로 합침
   $("eTitle").textContent = `${m?.name ?? ""} · ${di.d.getMonth() + 1}월 ${di.d.getDate()}일 (${di.wd})`;
   const proxyNote = S.role !== "admin" && mid !== S.me ? ` · ✋ ${S.members.find((x) => x.id === S.me)?.name ?? ""} 님이 대신 입력` : "";
   $("eSub").textContent = `${m?.partName ?? partName(m?.partId)} · ${di.hol || di.comp ? `${di.hol || di.comp} · 휴일` : di.rest ? "주말 · 기본 휴무" : "평일 · 기본 근무"}${proxyNote}${cur?.by ? ` · (지난번 ${cur.by} 님이 대신 입력)` : ""}`;
@@ -328,10 +329,9 @@ function drawEdit() {
   $("eRestWork").hidden = !(workish && di.rest);
   $("eTimeBox").hidden = e.status !== "qtr";
   $("eSubstBox").hidden = e.status !== "subst";
-  $("eReasonBox").hidden = !st.reason;
-  $("eReasonLbl").innerHTML = st.reasonReq ? `사유 <em>*</em>` : "사유 (선택)";
-  $("eReason").placeholder = st.reason || "";
-  $("eReason").value = e.reason || "";
+  // 입력은 메모 하나로 통일 (공가만 필수)
+  $("eMemoLbl").innerHTML = st.reasonReq ? `메모 <em>*</em> (공가 사유)` : "메모 (특이사항에 표시)";
+  $("eMemo").placeholder = st.reasonReq ? st.reason : e.status === "subst" ? "예: 1/9 입주박람회 근무 예정" : "선택";
   $("eMemo").value = e.memo || "";
   $("eTime").value = e.time || "";
   $("eEvent").value = e.event || "";
@@ -353,7 +353,6 @@ function drawEdit() {
     $("eCredits").innerHTML =
       list.map((c) => { const d = parse(c.date); return `<button class="cr ${e.substFor === c.id ? "on" : ""}" data-c="${c.id}"><span class="rd"></span><span><b>${d.getMonth() + 1}/${d.getDate()} (${WD[d.getDay()]})</b> ${esc(c.event || "휴일근무")}</span><small>${fmtAmt(Number(c.amount))}일</small></button>`; }).join("")
       + `<button class="cr adv ${isAdv ? "on" : ""}" data-c="${advId}"><span class="rd"></span><span><b>⏳ 먼저 쉬고 나중에 근무</b><br><span class="muted">${adv?.settledBy ? `✅ ${esc(adv.settledDate || "")} 휴일근무로 정산됨` : "휴일근무를 입력하면 자동으로 연결됩니다"}</span></span></button>`
-      + (isAdv ? `<input id="ePlan" placeholder="나중에 근무할 일정 (선택) · 예: 1/9 입주박람회" value="${esc(e.substPlan || "")}">` : "")
       + `<p class="muted" style="margin-top:6px">${list.length ? "" : "적립된 대체휴무가 없어도 ⏳ 선사용으로 쉴 수 있어요. "}저장 후 남는 대체휴무: <b class="${left < 0 ? "neg" : ""}">${fmtAmt(left)}일</b>${left < 0 ? " (나중에 휴일근무로 채워야 함)" : ""}</p>`;
   }
   pvNote();
@@ -366,11 +365,9 @@ function readForm() {
   if (WORKLIKE.includes(e.status)) [...$("eSlots").querySelectorAll("input")].forEach((inp) => { if (!inp.disabled) e.slots[+inp.dataset.i] = inp.value.trim(); });
   if (e.status === "am") { e.slots[0] = ""; e.slots[1] = ""; }
   if (e.status === "pm") { e.slots[2] = ""; e.slots[3] = ""; }
-  e.reason = $("eReason").value.trim();
   e.memo = $("eMemo").value.trim();
   e.time = $("eTime").value.trim();
   e.event = $("eEvent").value.trim();
-  if ($("ePlan")) e.substPlan = $("ePlan").value.trim();
 }
 function pvNote() { readForm(); $("eNotePv").textContent = noteOf(cleanEntry(D.e, D.di), D.di) || "—"; }
 
@@ -378,7 +375,6 @@ function cleanEntry(e, di) {
   const o = { status: e.status };
   const workish = WORKLIKE.includes(e.status);
   if (workish) o.slots = [...e.slots];
-  if (ST[e.status].reason && e.reason) o.reason = e.reason;
   if (e.memo) o.memo = e.memo;
   if (e.status === "qtr" && e.time) o.time = e.time;
   if (e.status === "subst" && e.substFor) {
@@ -386,8 +382,7 @@ function cleanEntry(e, di) {
     const c = S.credits.find((x) => x.id === e.substFor);
     if (e.substFor === advIdOf(D.mid, D.ds)) {
       const w = c?.settledBy && S.credits.find((x) => x.id === c.settledBy);
-      if (e.substPlan) o.substPlan = e.substPlan;
-      o.substLabel = w ? `${parse(w.date).getDate()}일 ${w.event || "휴일근무"}` : `선사용${e.substPlan ? " · " + e.substPlan : ""}`;
+      o.substLabel = w ? `${parse(w.date).getDate()}일 ${w.event || "휴일근무"}` : "선사용";
     } else if (c) o.substLabel = `${parse(c.date).getDate()}일 ${c.event || "휴일근무"}`;
     else if (e.substLabel) o.substLabel = e.substLabel;
   }
@@ -403,7 +398,7 @@ function validate(o, di) {
     if (o.status === "qtr" && !o.time) return "반반차 시간을 입력하세요";
     if (di.rest && !o.event) return "휴일 근무 내용을 입력하세요 (예: 웨딩박람회)";
   }
-  if (o.status === "official" && !o.reason) return "공가 사유를 입력하세요";
+  if (o.status === "official" && !o.memo) return "공가 사유를 메모에 입력하세요";
   if (o.status === "subst" && !o.substFor) return "대체할 근무일을 선택하세요";
   return "";
 }
@@ -444,7 +439,7 @@ async function saveEntry(o) {
     } else await S.store.set(`credits/${prev.substFor}`, { usedOn: DELETE, usedBy: DELETE });
   }
   if (o?.status === "subst") {
-    if (o.substFor === advId) await S.store.set(`credits/${advId}`, { memberId: mid, date: ds, advance: true, amount: 1, event: o.substPlan || "" });
+    if (o.substFor === advId) await S.store.set(`credits/${advId}`, { memberId: mid, date: ds, advance: true, amount: 1, event: o.memo || "" });
     else await S.store.set(`credits/${o.substFor}`, { usedOn: ds, usedBy: mid });
   }
   // 대신 입력이면 입력자 이름을 남김
