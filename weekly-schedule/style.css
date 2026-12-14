@@ -235,3 +235,7 @@ table.ws{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed
   .ws{font-size:10px}
   .ws th,.ws td{height:19px}
 }
+
+/* 바깥 클릭 시 살짝 흔들어 ✕로 닫으라고 알려줌 */
+@keyframes nudge{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.sheet.nudge{animation:nudge .25s ease 2}

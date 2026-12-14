@@ -1,5 +1,6 @@
 // 대외영업 주간 활동 일정 — 메인
 import { createStore, loadHolidays, DELETE } from "../../shared/store.js";
+import { ADMIN_EMAIL } from "../../shared/firebase-config.js";
 import { WD, fmt, parse, addDays, mondayOf, weekId, weekLabel, weekDays, md } from "./date.js";
 import { openAdmin } from "./admin.js";
 
@@ -269,6 +270,7 @@ function openEdit(mid, ds) {
   $("eStatus").innerHTML = Object.entries(ST).map(([k, v]) => `<button data-s="${k}" class="k-${k}">${v.label}</button>`).join("");
   $("eErr").textContent = "";
   drawEdit();
+  D.snap = JSON.stringify(cleanEntry(D.e, D.di));
   $("mEdit").hidden = false;
 }
 
@@ -305,6 +307,8 @@ function drawEdit() {
   }
   pvNote();
 }
+
+function editDirty() { if (!D) return false; readForm(); return JSON.stringify(cleanEntry(D.e, D.di)) !== D.snap; }
 
 function readForm() {
   const e = D.e;
@@ -548,7 +552,7 @@ function enterAs(mid, viewOnly = false) {
 async function afterAuth(role) {
   S.role = role;
   if (!role) { show("scrLogin"); return; }
-  try { await loadBase(); } catch (e) { console.error(e); show("scrLogin"); $("loginErr").textContent = "데이터를 불러오지 못했습니다: " + (e.code || e.message); return; }
+  try { await loadBase(); } catch (e) { console.error(e); show("scrLogin"); $("loginErr").textContent = /permission/.test(e.code || "") ? "로그인은 됐지만 데이터 권한이 없습니다 · Firestore 규칙 게시를 확인하세요" : "데이터를 불러오지 못했습니다: " + (e.code || e.message); S.store.signOut(); return; }
   if (S.store.demo) await seedDemo();
   if (role === "admin") { S.me = null; S.viewOnly = false; show("scrMain"); goWeek(S.monday); return; }
   const me = ssGet("weekly:me");
@@ -581,17 +585,25 @@ async function seedDemo() {
   await loadBase();
 }
 
+const authMsg = (e) => {
+  const c = e?.code || e?.message || "";
+  if (/invalid-credential|wrong-password|user-not-found|invalid-login/.test(c)) return "비밀번호가 틀렸습니다";
+  if (/too-many-requests/.test(c)) return "여러 번 틀려서 잠시 막혔습니다 · 몇 분 뒤 다시 시도하세요";
+  if (/network/.test(c)) return "인터넷 연결을 확인하세요";
+  if (/unauthorized-domain|api-key|referer/.test(c)) return "Firebase 승인된 도메인/키 설정 문제 (" + c + ")";
+  return "로그인 실패 (" + c + ")";
+};
 /* ───────── 이벤트 연결 ───────── */
 function bind() {
   $("fTeam").onsubmit = async (ev) => {
     ev.preventDefault(); $("loginErr").textContent = "";
     try { await S.store.signInTeam($("teamPw").value); $("teamPw").value = ""; if (S.store.demo) ssSet("weekly:me", null); }
-    catch { $("loginErr").textContent = "팀 비밀번호가 틀렸습니다"; }
+    catch (e) { console.error(e); $("loginErr").textContent = "팀 " + authMsg(e); }
   };
   $("fAdmin").onsubmit = async (ev) => {
     ev.preventDefault(); $("loginErr").textContent = "";
     try { await S.store.signInAdmin($("admEmail").value.trim(), $("admPw").value); $("admPw").value = ""; }
-    catch { $("loginErr").textContent = "관리자 로그인 실패"; }
+    catch (e) { console.error(e); $("loginErr").textContent = "관리자 " + authMsg(e); }
   };
   $("btnAdmReset").onclick = async () => {
     try { await S.store.resetAdminPassword($("admEmail").value.trim()); toast("재설정 메일을 보냈습니다"); } catch (e) { toast("실패: " + (e.code || e.message)); }
@@ -637,7 +649,18 @@ function bind() {
   $("xNote").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; xNote = b.dataset.v === "1"; [...$("xNote").children].forEach((x) => x.classList.toggle("on", x === b)); makeImage(); };
   $("xSave").onclick = xSave; $("xCopy").onclick = xCopy; $("xShare").onclick = xShare;
 
-  document.querySelectorAll(".modal").forEach((m) => m.addEventListener("click", (ev) => { if (ev.target === m || ev.target.closest("[data-close]")) m.hidden = true; }));
+  // 바깥(어두운 영역) 클릭으로는 닫히지 않음 · ✕ 버튼으로만 닫기
+  const LOCKED = ["mEdit", "mAdmin"];
+  document.querySelectorAll(".modal").forEach((m) => m.addEventListener("click", (ev) => {
+    if (ev.target.closest("[data-close]")) {
+      if (m.id === "mEdit" && editDirty() && !confirm("저장하지 않은 입력이 있습니다. 닫을까요?")) return;
+      m.hidden = true; return;
+    }
+    if (ev.target === m) {
+      if (LOCKED.includes(m.id)) { const sh = m.querySelector(".sheet"); sh.classList.remove("nudge"); void sh.offsetWidth; sh.classList.add("nudge"); return; }
+      m.hidden = true;
+    }
+  }));
 }
 
 /* ───────── 시작 ───────── */
@@ -646,6 +669,7 @@ function bind() {
   S.store = await createStore("weekly");
   S.holidays = await loadHolidays("..");
   $("demoNote").hidden = !S.store.demo;
+  if (!S.store.demo) $("admEmail").value = ADMIN_EMAIL;
   $("demoBadge").hidden = !S.store.demo;
   const hash = location.hash.slice(1);
   if (/^\d{4}-\d{2}-\d{2}$/.test(hash)) { const d = parse(hash); S.monday = mondayOf(d); S.dayIdx = (d.getDay() + 6) % 7; }
