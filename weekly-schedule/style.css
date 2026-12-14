@@ -239,3 +239,185 @@ table.ws{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed
 /* 바깥 클릭 시 살짝 흔들어 ✕로 닫으라고 알려줌 */
 @keyframes nudge{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 .sheet.nudge{animation:nudge .25s ease 2}
+
+/* ───────── 날짜 선택 달력 ───────── */
+.ib.cal{font-size:15px}
+.calpop{position:fixed;inset:0;z-index:60;background:rgba(15,22,40,.38);display:flex;align-items:flex-start;justify-content:center;padding-top:84px;animation:calfade .15s ease}
+@keyframes calfade{from{opacity:0}to{opacity:1}}
+@keyframes calup{from{transform:translateY(-8px);opacity:0}to{transform:none;opacity:1}}
+.calbox{width:440px;max-width:calc(100vw - 24px);background:#fff;border-radius:18px;box-shadow:0 18px 50px rgba(15,22,40,.28);overflow:hidden;animation:calup .18s ease}
+.calhd{display:flex;align-items:center;gap:4px;background:var(--navy);color:#fff;padding:14px 12px}
+.calhd b{flex:1;text-align:center;font-size:17px;letter-spacing:-.2px}
+.calnav{width:34px;height:34px;border-radius:10px;color:#fff;font-size:18px;line-height:1;background:rgba(255,255,255,.08)}
+.calnav:hover{background:rgba(255,255,255,.2)}
+.calgrid{padding:8px 10px 6px}
+.calrow{display:grid;grid-template-columns:54px repeat(7,1fr);gap:2px;border-radius:12px;padding:2px;margin-bottom:2px;cursor:pointer;transition:background .12s}
+.calrow:not(.calhead):hover{background:#f1f5fc}
+.calrow.sel{background:#fff7d6;box-shadow:inset 0 0 0 2px #f2c94c}
+.calhead{cursor:default;font-size:12px;font-weight:700;color:#8a93a6;padding:6px 2px}
+.calhead span{text-align:center}
+.calhead .sat{color:#1f5fa8}.calhead .sun{color:#c0394f}
+.calwk{display:flex;flex-direction:column;align-items:center;justify-content:center;border-right:1px dashed #e1e6ee;margin-right:2px}
+.calwk b{font-size:12px;color:var(--navy)}
+.calwk small{font-size:9.5px;color:#9aa3b5;margin-top:1px;white-space:nowrap}
+.calrow.sel .calwk b{color:#9a7400}
+.cd{height:48px;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;color:#1d2433;position:relative;overflow:hidden}
+.cd .n{font-size:15px;font-weight:600}
+.cd small{font-size:9px;line-height:1.1;color:#c0394f;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 2px}
+.cd.sat .n{color:#1f5fa8}
+.cd.sun .n,.cd.hol .n{color:#c0394f}
+.cd.hol{background:#fdf0f2}
+.cd.out{opacity:.35}
+.cd.today .n{background:var(--blue);color:#fff;border-radius:50%;width:28px;height:28px;display:grid;place-items:center}
+.cd.today.hol small{color:#c0394f}
+.cd:hover{background:#e7eefb}
+.calrow.sel .cd.hol{background:#fde8c8}
+.calft{display:flex;align-items:center;gap:8px;padding:10px 14px 14px;border-top:1px solid #eef1f6}
+.calhint{flex:1;font-size:12px;color:#8a93a6}
+.calbtn{padding:8px 14px;border-radius:9px;font-weight:700;font-size:13px;background:var(--navy);color:#fff}
+.calbtn.ghost{background:#eef1f6;color:#445}
+@media (max-width:760px){
+  .calpop{align-items:flex-end;padding:0}
+  .calbox{width:100%;max-width:none;border-radius:20px 20px 0 0}
+  @keyframes calup{from{transform:translateY(30px)}to{transform:none}}
+  .cd{height:52px}
+  .calrow{grid-template-columns:46px repeat(7,1fr)}
+}
+
+/* ───────── 월간 보기 ───────── */
+.monthview{margin:12px 22px 30px;overflow:hidden}
+.mhead{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid #e6e9ef;flex-wrap:wrap}
+.mhead b{font-size:17px;min-width:110px;text-align:center}
+.mnav{width:34px;height:34px;border-radius:9px;background:#eef1f6;font-size:18px;color:var(--navy)}
+.mnav:hover{background:#e1e7f1}
+.mhead select{width:auto;min-width:170px;padding:8px 10px;font-size:13px;margin-left:8px}
+.mhint{margin-left:auto;font-size:12px;color:var(--mut)}
+.mgrid{padding:8px 10px 12px}
+.mloading{padding:60px;text-align:center;color:var(--mut)}
+.mrow{display:grid;grid-template-columns:40px repeat(7,1fr);gap:4px;margin-bottom:4px}
+.mhd{font-size:12px;font-weight:700;color:#8a93a6;text-align:center;padding:4px 0}
+.mhd .sat{color:#1f5fa8}.mhd .sun{color:#c0394f}
+.mwk{display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#9aa3b5}
+.mcell{min-height:84px;border-radius:10px;background:#f8f9fc;border:1px solid #edf0f5;padding:6px 7px;display:flex;flex-direction:column;align-items:stretch;gap:4px;text-align:left;transition:box-shadow .12s}
+.mcell:hover{box-shadow:inset 0 0 0 2px var(--blue)}
+.mcell.out{opacity:.4}
+.mcell.sat{background:#f3f8fd}.mcell.sun,.mcell.hol{background:#fdf3f5}
+.md{display:flex;align-items:baseline;gap:5px;min-width:0}
+.md .n{font-weight:700;font-size:14px}
+.mcell.sat .n{color:#1f5fa8}.mcell.sun .n,.mcell.hol .n{color:#c0394f}
+.md small{font-size:10px;color:#c0394f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mcell.today .n{background:var(--blue);color:#fff;border-radius:50%;width:24px;height:24px;display:inline-grid;place-items:center;font-size:13px}
+.mb{display:flex;flex-direction:column;gap:3px}
+.mcnt{font-size:11.5px;border-radius:6px;padding:2px 7px;display:flex;justify-content:space-between}
+.mcnt b{font-weight:800}
+.mcnt.w{background:#e3ecfb;color:#1f4f9e}
+.mcnt.o{background:#eceff4;color:#5d6678}
+.mcnt.e{background:#fde8e8;color:#b23a3a;font-size:10.5px}
+.mchip{font-size:12px;font-weight:700;border-radius:7px;padding:5px 6px;text-align:center}
+.mchip.c-w{background:#e3ecfb;color:#1f4f9e}
+.mchip.c-hw{background:#cfe3ff;color:#123f85}
+.mchip.c-h{background:repeating-linear-gradient(135deg,#ffe3c4 0 5px,#ffd6ab 5px 10px);color:#6b3b00}
+.mchip.c-a{background:var(--yc);color:#3c2000}
+.mchip.c-g{background:var(--gg);color:#0d3b20}
+.mchip.c-s{background:var(--dh);color:#3c2f00}
+.mchip.c-o{background:#eceff4;color:#7d8799}
+.mchip.c-e{background:#fff;color:#b23a3a;box-shadow:inset 0 0 0 1.5px var(--red);font-weight:600}
+@media (max-width:760px){
+  .monthview{margin:10px 6px 20px}
+  .mhead{padding:10px}
+  .mhead select{margin-left:0;flex:1}
+  .mhint{display:none}
+  .mgrid{padding:6px 4px 10px}
+  .mrow{grid-template-columns:repeat(7,1fr);gap:2px}
+  .mwk,.mhd>span:first-child{display:none}
+  .mcell{min-height:66px;padding:4px 3px;border-radius:8px}
+  .md small{display:none}
+  .md .n{font-size:12.5px}
+  .mcnt{font-size:10px;padding:1px 3px;justify-content:center;gap:2px;white-space:nowrap}
+  .mcnt.e{font-size:9px;letter-spacing:-.5px;padding:1px}
+  .mcnt.w::before{content:""}
+  .mchip{font-size:10px;padding:4px 1px;letter-spacing:-.4px}
+}
+
+/* ───────── 입력 모드 ───────── */
+.btn.inp{background:#5fd39a;color:#0d3b20}
+.inputbar{display:flex;align-items:center;gap:12px;margin:12px 22px 0;padding:10px 14px;background:#e9f8f0;border:1px solid #b6e6cb;border-radius:12px;font-size:13.5px;color:#14532d}
+.inputbar span{flex:1}
+.inputbar .btn{padding:8px 14px}
+@media (max-width:760px){ .inputbar{margin:10px 8px 0;font-size:12.5px} }
+
+/* ───────── 모바일 레이아웃 (하단 탭) ───────── */
+.mnavbar{display:none}
+.morelist{display:grid;gap:8px;margin-top:10px}
+.morelist button{text-align:left;padding:14px 16px;border-radius:12px;background:#f2f4f8;font-weight:700;font-size:15px;color:#1d2433}
+@media (max-width:760px){
+  body{padding-bottom:calc(62px + env(safe-area-inset-bottom))}
+  /* 상단: 한 줄짜리 주차 이동만 */
+  .top{padding:8px 10px;gap:6px;flex-wrap:nowrap}
+  .top .tools,.top .sp{display:none}
+  .wknav{flex:1;gap:5px;min-width:0}
+  .wkt{flex:1;text-align:center;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wkt b{font-size:15px;margin:0}
+  .ib{width:32px;height:32px}
+  .ib.today{padding:0 8px;font-size:12px}
+  .prog{font-size:11px;background:rgba(255,255,255,.12);border-radius:8px;padding:5px 7px;flex:none}
+  .prog .bar{display:none}
+  /* 보기 전환은 하단 탭으로 · 필터는 한 줄 가로 스크롤 */
+  .bar2{padding:8px 8px 0;flex-wrap:nowrap}
+  #segView{display:none}
+  .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  .chips::-webkit-scrollbar{display:none}
+  .chips button{flex:none;padding:5px 11px}
+  .lockmsg{flex:none;font-size:11px}
+  .inputbar{margin:8px 8px 0;padding:7px 10px;font-size:12px}
+  .inputbar #btnInputDone{display:none}
+  /* 표가 화면 나머지를 꽉 채움 */
+  .tablecard{margin:8px 4px 8px;border-radius:10px}
+  .tscroll{max-height:calc(100dvh - 48px - 44px - 62px - 24px - env(safe-area-inset-bottom))}
+  /* 하단 탭 */
+  .mnavbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:40;background:#fff;border-top:1px solid #e1e6ee;padding:4px 4px calc(4px + env(safe-area-inset-bottom));box-shadow:0 -4px 16px rgba(20,30,60,.06)}
+  .mnavbar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:#8a93a6;padding:5px 0;border-radius:10px}
+  .mnavbar button i{font-style:normal;font-size:18px;line-height:1}
+  .mnavbar button.on{color:var(--navy)}
+  .mnavbar button.on i{color:var(--blue)}
+  .mnavbar .minp{color:#14532d}
+  .mnavbar .minp i{background:#5fd39a;color:#0d3b20;width:34px;height:24px;border-radius:12px;display:grid;place-items:center;font-size:14px}
+  .mnavbar .minp.active i{background:var(--navy);color:#fff}
+  .toast{bottom:calc(76px + env(safe-area-inset-bottom))}
+  .modal{z-index:60}
+  .dayview,.monthview{margin-bottom:12px}
+}
+@media (max-width:760px) and (orientation:landscape){
+  .top{position:static}
+  .tscroll{max-height:calc(100dvh - 44px - 50px)}
+  .mnavbar button{flex-direction:row;justify-content:center;gap:5px;padding:3px 0}
+  body{padding-bottom:44px}
+}
+
+/* ───────── 이름 선택 → PIN 시트 ───────── */
+.who{max-height:none;overflow:visible}
+.gate{padding-bottom:40px}
+.pinsheet{position:fixed;inset:0;z-index:70;background:rgba(8,14,30,.55);display:flex;align-items:center;justify-content:center;animation:calfade .15s ease}
+.pinbox{background:var(--navy);color:#fff;width:100%;max-width:360px;border-radius:20px;padding:16px 20px 18px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.35);animation:calup .18s ease}
+.pinbox .grab{background:rgba(255,255,255,.25)}
+.pinname{display:inline-block;background:#f2c94c;color:var(--navy);font-weight:800;border-radius:20px;padding:5px 14px;font-size:15px;margin:4px 0 10px}
+.pinbox h3{font-size:18px}
+.pinbox .muted{color:rgba(255,255,255,.6);margin:4px 0 14px}
+.pinbox .err{color:#ff9d9d}
+.pinbox .link{color:#a9c4ff}
+@media (max-width:760px){
+  .pinsheet{align-items:flex-end}
+  .pinbox{max-width:none;border-radius:22px 22px 0 0;padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+  .pinbox .grab{display:block}
+}
+/* 이름 목록: 12명 내외가 한 화면에 (3열) */
+#scrWho.gate{padding:36px 16px 30px}
+#scrWho .gatebox{max-width:420px}
+#scrWho h2{font-size:20px;margin-bottom:2px}
+#scrWho .gatebox>.muted{margin-bottom:14px}
+.who{grid-template-columns:repeat(3,1fr);gap:7px;margin-bottom:14px}
+.who button{padding:10px 4px;font-size:15px;font-weight:600;border-radius:12px;line-height:1.2}
+.who button small{font-size:10.5px;margin-top:2px}
+.who .ptitle{margin:6px 2px 0;font-size:11.5px}
+.who .ptitle:first-child{margin-top:0}
+@media (max-width:360px){ .who button{font-size:14px;padding:9px 2px} }

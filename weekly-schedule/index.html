@@ -41,14 +41,24 @@
 <!-- 2. 이름 + PIN -->
 <section id="scrWho" class="screen gate" hidden>
   <div class="gatebox">
-    <h2 id="whoTitle">누구세요?</h2>
-    <p class="muted" id="whoSub">본인 이름을 고르고 PIN 4자리를 입력하세요</p>
+    <h2>누구세요?</h2>
+    <p class="muted">본인 이름을 누르세요</p>
     <div class="who" id="whoList"></div>
-    <div class="dots" id="pinDots"><i></i><i></i><i></i><i></i></div>
-    <p class="err" id="pinErr"></p>
-    <div class="pad" id="pinPad"></div>
     <button class="link" id="btnViewOnly">보기만 하기 (편집 안 함)</button>
     <button class="link" id="btnLogout1">로그아웃</button>
+  </div>
+  <!-- 이름을 누르면 올라오는 PIN 입력 -->
+  <div class="pinsheet" id="pinSheet" hidden>
+    <div class="pinbox">
+      <div class="grab"></div>
+      <div class="pinname" id="pinName"></div>
+      <h3 id="whoTitle">PIN 입력</h3>
+      <p class="muted" id="whoSub"></p>
+      <div class="dots" id="pinDots"><i></i><i></i><i></i><i></i></div>
+      <p class="err" id="pinErr"></p>
+      <div class="pad" id="pinPad"></div>
+      <button class="link" id="pinCancel">← 다른 사람 선택</button>
+    </div>
   </div>
 </section>
 
@@ -60,23 +70,29 @@
       <button class="ib" id="prevW" aria-label="이전 주">◀</button>
       <div class="wkt"><b id="wkLabel"></b><span id="wkRange"></span></div>
       <button class="ib" id="nextW" aria-label="다음 주">▶</button>
-      <label class="ib cal" title="날짜로 이동">📅<input type="date" id="datePick"></label>
+      <button class="ib cal" id="btnCal" title="달력에서 주 고르기">📅</button>
       <button class="ib today" id="btnToday">이번 주</button>
     </div>
     <div class="sp"></div>
     <div class="prog"><span id="progTxt"></span><div class="bar"><i id="progBar"></i></div></div>
     <div class="tools">
-      <button class="btn ghost" id="btnCopyLast">⧉ 지난주 복사</button>
+      <button class="btn inp" id="btnInput">✏ 일정 입력</button>
+      <button class="btn ghost" id="btnCopyLast" hidden>⧉ 지난주 복사</button>
       <button class="btn yel" id="btnExport">⬇ 이미지 출력</button>
       <button class="btn ghost" id="btnAdmin" hidden>⚙ 관리</button>
       <button class="btn ghost user" id="btnUser"></button>
     </div>
   </header>
 
-  <div class="bar2">
+  <div class="inputbar" id="inputBar" hidden>
+    <span>✏ <b id="inputWho"></b> 입력 중 · 칸을 눌러 입력하세요</span>
+    <button class="btn pri" id="btnInputDone">✓ 입력 끝내기</button>
+  </div>
+  <div class="bar2" id="bar2">
     <div class="seg" id="segView">
       <button data-v="week" class="on">주간 표</button>
       <button data-v="day">일자별</button>
+      <button data-v="month">월간</button>
     </div>
     <div class="chips" id="filterChips"></div>
     <span class="lockmsg" id="lockMsg" hidden>🔒 마감된 주차 · 관리자만 수정</span>
@@ -92,12 +108,40 @@
     <div class="tscroll" id="weekTableWrap"></div>
   </main>
 
+  <main id="viewMonth" class="card monthview" hidden>
+    <div class="mhead" id="monthHead"></div>
+    <div class="mgrid" id="monthGrid"></div>
+  </main>
+
   <main id="viewDay" class="dayview" hidden>
     <div class="strip" id="dayStrip"></div>
     <div class="sum" id="daySum"></div>
     <div class="dlist" id="dayList"></div>
   </main>
+
+  <!-- 모바일 하단 탭 -->
+  <nav class="mnavbar" id="mNav">
+    <button data-mv="week"><i>▦</i>주간</button>
+    <button data-mv="day"><i>☰</i>일자별</button>
+    <button data-mv="month"><i>▤</i>월간</button>
+    <button data-mv="input" class="minp"><i>✏</i><span>입력</span></button>
+    <button data-mv="more"><i>⋯</i>더보기</button>
+  </nav>
 </section>
+
+<!-- 모바일 더보기 -->
+<div class="modal" id="mMore" hidden>
+  <div class="sheet">
+    <div class="grab"></div>
+    <div class="mh"><div><h3 id="moreWho"></h3><p class="muted" id="moreProg"></p></div><button class="x" data-close>✕</button></div>
+    <div class="morelist">
+      <button data-act="export">⬇ 이미지 출력</button>
+      <button data-act="copy" id="moreCopy">⧉ 지난주 복사</button>
+      <button data-act="admin" id="moreAdmin">⚙ 관리</button>
+      <button data-act="user">👤 사용자 변경 · 로그아웃</button>
+    </div>
+  </div>
+</div>
 
 <!-- 편집창 -->
 <div class="modal" id="mEdit" hidden>

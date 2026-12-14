@@ -3,6 +3,8 @@ import { createStore, loadHolidays, DELETE } from "../../shared/store.js";
 import { ADMIN_EMAIL } from "../../shared/firebase-config.js";
 import { WD, fmt, parse, addDays, mondayOf, weekId, weekLabel, weekDays, md } from "./date.js";
 import { openAdmin } from "./admin.js";
+import { initCalendar, openCalendar } from "./calendar.js";
+import { renderMonth, bindMonth } from "./month.js";
 
 /* ───────── 상태 정의 ───────── */
 export const ST = {
@@ -49,7 +51,7 @@ export function rosterNow() {
 }
 const roster = () => (S.week.roster?.length ? S.week.roster : rosterNow());
 
-function dayInfo(d) {
+export function dayInfo(d) {
   const ds = fmt(d), w = d.getDay();
   const hol = S.holidays[ds] || null;
   const comp = S.settings.companyHolidays?.[ds] || null;
@@ -96,7 +98,7 @@ export function noteOf(e, di) {
   return p.join(" · ");
 }
 
-const canEdit = (mid) => !S.viewOnly && (S.role === "admin" || (S.me === mid && !S.week.locked));
+const canEdit = (mid) => S.inputMode && !S.viewOnly && (S.role === "admin" || (S.me === mid && !S.week.locked));
 
 /* ───────── 주간 표 ───────── */
 export function buildTable({ list, forExport = false, noteRow = true }) {
@@ -160,6 +162,7 @@ export function buildTable({ list, forExport = false, noteRow = true }) {
 
 function filteredList() {
   const all = roster();
+  if (S.inputMode && S.role !== "admin") return all.filter((m) => m.id === S.me); // 입력 모드: 본인 것만
   if (S.filter === "mine") return all.filter((m) => m.id === S.me);
   if (S.filter.startsWith("part:")) return all.filter((m) => m.partId === S.filter.slice(5));
   return all;
@@ -172,29 +175,45 @@ export function render() {
   const ds = days();
   $("wkLabel").textContent = weekLabel(S.monday, true);
   $("wkRange").textContent = `${md(ds[0].d)} – ${md(ds[6].d)}`;
-  $("datePick").value = fmt(S.monday);
   const r = roster();
   const done = r.filter((m) => memberDone(m.id)).length;
   $("progTxt").textContent = `입력현황 ${done}/${r.length}`;
   $("progBar").style.width = r.length ? `${(done / r.length) * 100}%` : "0";
   $("lockMsg").hidden = !S.week.locked;
   $("btnAdmin").hidden = S.role !== "admin";
-  $("btnCopyLast").hidden = S.viewOnly || (S.role !== "admin" && !S.me);
+  const canInput = !S.viewOnly && (S.role === "admin" || !!S.me);
+  $("btnInput").hidden = !canInput || S.inputMode;
+  $("btnCopyLast").hidden = !S.inputMode;
+  $("inputBar").hidden = !S.inputMode;
+  $("bar2").hidden = S.inputMode;
+  // 모바일 하단 탭 상태
+  [...$("mNav").children].forEach((b) => b.classList.toggle("on", !S.inputMode && b.dataset.mv === S.view));
+  const mi = $("mNav").querySelector(".minp");
+  mi.hidden = !canInput;
+  mi.classList.toggle("active", !!S.inputMode);
+  mi.querySelector("span").textContent = S.inputMode ? "입력 끝" : "입력";
+  $("moreCopy").hidden = !S.inputMode;
+  $("moreAdmin").hidden = S.role !== "admin";
+  $("moreWho").textContent = S.role === "admin" ? "관리자" : S.viewOnly ? "보기 전용" : (S.members.find((m) => m.id === S.me)?.name ?? "");
+  $("moreProg").textContent = `${weekLabel(S.monday)} · ${$("progTxt").textContent}`;
+  $("inputWho").textContent = S.role === "admin" ? "관리자(전원)" : (S.members.find((m) => m.id === S.me)?.name ?? "");
   $("btnUser").textContent = S.role === "admin" ? "👤 관리자" : S.viewOnly ? "👁 보기 전용" : `👤 ${S.members.find((m) => m.id === S.me)?.name ?? ""}`;
   $("legendRight").textContent = S.role === "admin" ? "관리자 · 전원 편집 가능" : S.viewOnly ? "보기 전용" : "🔒 본인 행만 편집";
 
   // 필터 칩
   const parts = [...new Map(r.map((m) => [m.partId, m.partName ?? partName(m.partId)])).entries()];
-  const chips = [["all", "전체"], ...parts.map(([id, n]) => [`part:${id}`, n])];
-  if (S.me) chips.push(["mine", "내 일정만"]);
+  const chips = [["all", "전체 보기"], ...parts.map(([id, n]) => [`part:${id}`, n])];
   if (!chips.some(([k]) => k === S.filter)) S.filter = "all";
   $("filterChips").innerHTML = chips.map(([k, n]) => `<button data-f="${k}" class="${S.filter === k ? "on" : ""}">${esc(n)}</button>`).join("");
 
   $("viewWeek").hidden = S.view !== "week";
   $("viewDay").hidden = S.view !== "day";
+  $("viewMonth").hidden = S.view !== "month";
   $("filterChips").hidden = false;
+  [...$("segView").children].forEach((x) => x.classList.toggle("on", x.dataset.v === S.view));
   if (S.view === "week") $("weekTableWrap").innerHTML = buildTable({ list: filteredList() });
-  else renderDay();
+  else if (S.view === "day") renderDay();
+  else renderMonth();
 }
 
 function renderDay() {
@@ -244,6 +263,13 @@ function watchWeek() {
   S.unwatch?.();
   const wid = weekId(S.monday);
   S.unwatch = S.store.watch(`weeks/${wid}`, (data) => { S.week = data || {}; S.weekCache[wid] = S.week; render(); });
+}
+export function goToDay(ds, view = "day") {
+  const d = parse(ds);
+  S.dayIdx = (d.getDay() + 6) % 7;
+  S.view = view;
+  goWeek(d);
+  window.scrollTo({ top: 0 });
 }
 function goWeek(monday) { S.monday = mondayOf(monday); S.week = S.weekCache[weekId(S.monday)] || {}; render(); watchWeek(); }
 
@@ -490,7 +516,8 @@ export const pinHash = (mid, pin) => sha(`weekly:${mid}:${pin}`);
 let W = { sel: null, pin: "", step: "enter", first: "" }; // step: enter | new1 | new2
 function showWho() {
   show("scrWho");
-  W = { sel: W.sel, pin: "", step: "enter", first: "" };
+  W = { sel: null, pin: "", step: "enter", first: "" };
+  $("pinSheet").hidden = true;
   const list = sortMembers(S.members.filter((m) => (m.status ?? "active") === "active"));
   let lastPart = null;
   $("whoList").innerHTML = list.map((m) => {
@@ -503,8 +530,10 @@ function showWho() {
 }
 function drawPin() {
   [...$("pinDots").children].forEach((d, i) => d.classList.toggle("f", i < W.pin.length));
-  $("whoTitle").textContent = W.step === "enter" ? "누구세요?" : W.step === "new1" ? "새 PIN 설정" : "새 PIN 한 번 더";
-  $("whoSub").textContent = W.step === "enter" ? "본인 이름을 고르고 PIN 4자리를 입력하세요 (처음이면 0000)" : "앞으로 쓸 PIN 4자리를 입력하세요";
+  const m = S.members.find((x) => x.id === W.sel);
+  $("pinName").textContent = m ? `${m.name} · ${partName(m.partId)}` : "";
+  $("whoTitle").textContent = W.step === "enter" ? "PIN 입력" : W.step === "new1" ? "새 PIN 설정" : "새 PIN 한 번 더";
+  $("whoSub").textContent = W.step === "enter" ? "PIN 4자리 (처음이면 0000)" : "앞으로 쓸 PIN 4자리를 입력하세요";
 }
 async function pinKey(k) {
   if (k === "⌫") W.pin = W.pin.slice(0, -1);
@@ -545,7 +574,8 @@ function enterAs(mid, viewOnly = false) {
   S.me = mid; S.viewOnly = viewOnly;
   ssSet("weekly:me", mid); ssSet("weekly:view", viewOnly ? "1" : null);
   $("pinErr").textContent = "";
-  S.filter = "all";
+  S.filter = "all"; S.inputMode = false; // 평소엔 전원 보기 · [일정 입력]을 눌러야 본인 것만 편집
+  S.monthWho = null;
   show("scrMain"); goWeek(S.monday);
 }
 
@@ -608,9 +638,12 @@ function bind() {
   $("btnAdmReset").onclick = async () => {
     try { await S.store.resetAdminPassword($("admEmail").value.trim()); toast("재설정 메일을 보냈습니다"); } catch (e) { toast("실패: " + (e.code || e.message)); }
   };
-  $("whoList").onclick = (ev) => { const b = ev.target.closest("button[data-id]"); if (!b) return; W.sel = b.dataset.id; W.pin = ""; W.step = "enter"; $("pinErr").textContent = ""; [...$("whoList").querySelectorAll("button")].forEach((x) => x.classList.toggle("on", x === b)); drawPin(); };
+  $("whoList").onclick = (ev) => { const b = ev.target.closest("button[data-id]"); if (!b) return; W.sel = b.dataset.id; W.pin = ""; W.step = "enter"; $("pinErr").textContent = ""; [...$("whoList").querySelectorAll("button")].forEach((x) => x.classList.toggle("on", x === b)); drawPin(); $("pinSheet").hidden = false; };
+  const closePin = () => { $("pinSheet").hidden = true; W.sel = null; W.pin = ""; W.step = "enter"; $("pinErr").textContent = ""; [...$("whoList").querySelectorAll("button")].forEach((x) => x.classList.remove("on")); };
+  $("pinCancel").onclick = closePin;
+  $("pinSheet").onclick = (ev) => { if (ev.target === $("pinSheet")) closePin(); };
   $("pinPad").onclick = (ev) => { const b = ev.target.closest("button[data-k]"); if (b) pinKey(b.dataset.k); };
-  document.addEventListener("keydown", (ev) => { if (!$("scrWho").hidden && /^[0-9]$|^Backspace$/.test(ev.key)) pinKey(ev.key === "Backspace" ? "⌫" : ev.key); });
+  document.addEventListener("keydown", (ev) => { if (!$("scrWho").hidden && !$("pinSheet").hidden && /^[0-9]$|^Backspace$/.test(ev.key)) pinKey(ev.key === "Backspace" ? "⌫" : ev.key); });
   $("btnViewOnly").onclick = () => enterAs(null, true);
   const logout = async () => { ssSet("weekly:me", null); ssSet("weekly:view", null); S.unwatch?.(); await S.store.signOut(); };
   $("btnLogout1").onclick = logout;
@@ -622,9 +655,32 @@ function bind() {
   $("prevW").onclick = () => goWeek(addDays(S.monday, -7));
   $("nextW").onclick = () => goWeek(addDays(S.monday, 7));
   $("btnToday").onclick = () => { S.dayIdx = (new Date().getDay() + 6) % 7; goWeek(new Date()); };
-  $("datePick").onchange = (ev) => { if (!ev.target.value) return; const d = parse(ev.target.value); S.dayIdx = (d.getDay() + 6) % 7; goWeek(d); };
-  $("segView").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; S.view = b.dataset.v; [...$("segView").children].forEach((x) => x.classList.toggle("on", x === b)); render(); };
-  $("filterChips").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; S.filter = b.dataset.f; render(); };
+  initCalendar({
+    getMonday: () => S.monday,
+    getHolidays: () => S.holidays,
+    getCompany: () => S.settings.companyHolidays,
+    onPick: (d) => { S.dayIdx = (d.getDay() + 6) % 7; goWeek(d); },
+  });
+  $("btnCal").onclick = openCalendar;
+  bindMonth();
+  $("btnInput").onclick = () => { S.inputMode = true; S.view = "week"; render(); window.scrollTo({ top: 0 }); };
+  $("mNav").onclick = (ev) => {
+    const b = ev.target.closest("[data-mv]"); if (!b) return;
+    const v = b.dataset.mv;
+    if (v === "more") { $("mMore").hidden = false; return; }
+    if (v === "input") { if (S.inputMode) $("btnInputDone").click(); else $("btnInput").click(); return; }
+    if (S.inputMode && v !== "week") S.inputMode = false;
+    if (v === "month" && S.view !== "month") S.month = null;
+    S.view = v; render(); window.scrollTo({ top: 0 });
+  };
+  $("mMore").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-act]"); if (!b) return;
+    $("mMore").hidden = true;
+    ({ export: () => $("btnExport").click(), copy: () => $("btnCopyLast").click(), admin: () => $("btnAdmin").click(), user: () => $("btnUser").click() })[b.dataset.act]();
+  });
+  $("btnInputDone").onclick = () => { S.inputMode = false; render(); toast("입력 모드를 끝냈습니다"); };
+  $("segView").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; if (b.dataset.v === "month" && S.view !== "month") S.month = null; S.view = b.dataset.v; render(); };
+  $("filterChips").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; S.filter = b.dataset.f; S.monthWho = null; render(); };
   $("dayStrip").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; S.dayIdx = +b.dataset.i; renderDay(); };
   $("weekTableWrap").onclick = (ev) => { const td = ev.target.closest("[data-m]"); if (td) openEdit(td.dataset.m, td.dataset.d); };
   $("dayList").onclick = (ev) => { const el = ev.target.closest("[data-m]"); if (el) openEdit(el.dataset.m, el.dataset.d); };
