@@ -478,13 +478,21 @@ async function onClear() {
   catch (e) { $("eErr").textContent = "실패: " + (e.code || e.message); }
 }
 async function onPrevDay() {
-  const pd = addDays(parse(D.ds), -1);
-  const wk = await getWeekDoc(mondayOf(pd));
-  const src = wk.days?.[D.mid]?.[fmt(pd)];
-  if (!src || !WORKLIKE.includes(src.status)) { toast("어제 근무 일정이 없습니다"); return; }
-  D.e.status = "work";
-  D.e.slots = [...(src.slots || ["", "", "", ""])].map((v) => (v === "반차" ? "" : v));
-  drawEdit();
+  // 직전 근무일(최대 7일 전까지)의 장소 4칸 + 메모(특이사항)를 복사 · 월요일이면 지난 금요일 등
+  readForm();
+  for (let back = 1; back <= 7; back++) {
+    const pd = addDays(parse(D.ds), -back);
+    const wk = await getWeekDoc(mondayOf(pd));
+    const src = wk.days?.[D.mid]?.[fmt(pd)];
+    if (!src || !WORKLIKE.includes(src.status)) continue;
+    D.e.status = "work";
+    D.e.slots = [...(src.slots || ["", "", "", ""])].map((v) => (v === "반차" ? "" : v));
+    D.e.memo = [src.reason, src.memo].filter(Boolean).join(" · ");
+    drawEdit();
+    toast(`${pd.getMonth() + 1}/${pd.getDate()}(${WD[pd.getDay()]}) 일정을 복사했습니다`);
+    return;
+  }
+  toast("최근 7일 안에 복사할 근무 일정이 없습니다");
 }
 
 /* ───────── 지난주 복사 ───────── */
