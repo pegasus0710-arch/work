@@ -7,6 +7,11 @@ const cache = {}; // weekId → { t, data }
 const TTL = 30000;
 let token = 0;
 
+// PC 월간 전체: 직원별 짧은 상태
+const SHORT = {
+  work: ["근무", "w"], am: ["오전반차", "h"], pm: ["오후반차", "h"], qtr: ["반반차", "h"],
+  annual: ["연차", "a"], official: ["공가", "g"], subst: ["대체휴무", "s"], off: ["휴무", "o"],
+};
 // 개인 상태 → 표시 이름·색
 const LABEL = {
   work: ["근무", "w"], am: ["오전반차", "h"], pm: ["오후반차", "h"], qtr: ["반반차", "h"],
@@ -55,7 +60,7 @@ export async function renderMonth() {
   const mem = sortMembers(S.members.filter((m) => (m.status ?? "active") === "active"));
   $("monthHead").innerHTML = `
     <button class="mnav" data-mn="-1">‹</button><b>${y}년 ${mo + 1}월</b><button class="mnav" data-mn="1">›</button>
-    <select id="monthWho"><option value="all">전체 보기 (인원 수)</option>${mem.map((m) => `<option value="${m.id}" ${selWho === m.id ? "selected" : ""}>${esc(m.name)} · ${esc(partName(m.partId))}</option>`).join("")}</select>
+    <select id="monthWho"><option value="all">전체 보기</option>${mem.map((m) => `<option value="${m.id}" ${selWho === m.id ? "selected" : ""}>${esc(m.name)} · ${esc(partName(m.partId))}</option>`).join("")}</select>
     <span class="mhint">${personal ? "개인 일정 · 날짜를 누르면 그 주 표로" : "날짜를 누르면 그날 세부 일정"}</span>`;
 
   const first = mondayOf(new Date(y, mo, 1));
@@ -91,9 +96,22 @@ export async function renderMonth() {
         }
       } else {
         let w = 0, o = 0, n = 0;
-        for (const p of ppl) { const k = classify(wk.days?.[p.id]?.[ds], di); if (k === "work") w++; else if (k === "off" || k === "rest") o++; else n++; }
+        const lines = []; // PC용: 직원별 한 줄
+        for (const p of ppl) {
+          const e = wk.days?.[p.id]?.[ds];
+          const k = classify(e, di);
+          if (k === "work") w++; else if (k === "off" || k === "rest") o++; else n++;
+          if (di.rest && k !== "work") continue; // 휴일엔 근무자만 이름 표시
+          let lb, c;
+          if (e) { [lb, c] = SHORT[e.status] || ["?", "o"]; if (di.rest && e.status === "work") { lb = "휴일근무"; c = "hw"; } }
+          else if (started) { lb = "미입력"; c = "e"; }
+          else continue;
+          lines.push(`<span class="mp"><b>${esc(p.name)}</b><i class="c-${c}">${lb}</i></span>`);
+        }
+        if (di.rest && ppl.length) lines.push(`<span class="mprest">${w ? `나머지 ${o}명 휴무` : "전원 휴무"}</span>`);
         if (started || w || (di.rest && ppl.length)) {
-          body = `<span class="mcnt w">근무 <b>${w}</b></span><span class="mcnt o">휴무 <b>${o}</b></span>${n && started ? `<span class="mcnt e">미입력 ${n}</span>` : ""}`;
+          body = `<span class="mcnts"><span class="mcnt w">근무 <b>${w}</b></span><span class="mcnt o">휴무 <b>${o}</b></span>${n && started ? `<span class="mcnt e">미입력 ${n}</span>` : ""}</span>`
+            + `<span class="mlist">${lines.join("")}</span>`;
         }
       }
       const cls = ["mcell", out ? "out" : "", name ? "hol" : i === 5 ? "sat" : i === 6 ? "sun" : "", ds === today ? "today" : ""].filter(Boolean).join(" ");

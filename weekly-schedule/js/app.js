@@ -19,7 +19,7 @@ export const ST = {
 };
 const WORKLIKE = ["work", "am", "pm", "qtr"];
 const SLOT_NAMES = ["출근", "오전", "오후", "퇴근"];
-const FIELDS = ["status", "slots", "reason", "memo", "time", "substFor", "substLabel", "event", "credit"];
+const FIELDS = ["status", "slots", "reason", "memo", "time", "substFor", "substLabel", "event", "credit", "by"];
 
 /* ───────── 전역 상태 ───────── */
 export const S = {
@@ -98,7 +98,9 @@ export function noteOf(e, di) {
   return p.join(" · ");
 }
 
-const canEdit = (mid) => S.inputMode && !S.viewOnly && (S.role === "admin" || (S.me === mid && !S.week.locked));
+// 입력 대상: 관리자는 전원(또는 고른 사람), 사원은 본인 또는 대신 입력할 사람
+const inputTarget = () => S.inputFor || (S.role === "admin" ? null : S.me);
+const canEdit = (mid) => S.inputMode && !S.viewOnly && (S.role === "admin" ? (!S.inputFor || S.inputFor === mid) : (inputTarget() === mid && !S.week.locked));
 
 /* ───────── 주간 표 ───────── */
 export function buildTable({ list, forExport = false, noteRow = true }) {
@@ -162,7 +164,7 @@ export function buildTable({ list, forExport = false, noteRow = true }) {
 
 function filteredList() {
   const all = roster();
-  if (S.inputMode && S.role !== "admin") return all.filter((m) => m.id === S.me); // 입력 모드: 본인 것만
+  if (S.inputMode && inputTarget()) return all.filter((m) => m.id === inputTarget()); // 입력 모드: 고른 사람 것만
   if (S.filter === "mine") return all.filter((m) => m.id === S.me);
   if (S.filter.startsWith("part:")) return all.filter((m) => m.partId === S.filter.slice(5));
   return all;
@@ -196,9 +198,17 @@ export function render() {
   $("moreAdmin").hidden = S.role !== "admin";
   $("moreWho").textContent = S.role === "admin" ? "관리자" : S.viewOnly ? "보기 전용" : (S.members.find((m) => m.id === S.me)?.name ?? "");
   $("moreProg").textContent = `${weekLabel(S.monday)} · ${$("progTxt").textContent}`;
-  $("inputWho").textContent = S.role === "admin" ? "관리자(전원)" : (S.members.find((m) => m.id === S.me)?.name ?? "");
+  if (S.inputMode) {
+    const opts = (S.role === "admin" ? [`<option value="">전원 (관리자)</option>`] : [])
+      .concat(r.map((m) => `<option value="${m.id}">${esc(m.name)}${m.id === S.me ? " (본인)" : ""} · ${esc(m.partName ?? partName(m.partId))}</option>`));
+    $("inputFor").innerHTML = opts.join("");
+    $("inputFor").value = S.inputFor || (S.role === "admin" ? "" : S.me || "");
+    const proxy = S.role !== "admin" && S.inputFor && S.inputFor !== S.me;
+    $("inputHint").textContent = proxy ? "대신 입력 중 · 저장하면 입력자 이름이 남습니다" : "일정 입력 중 · 칸을 눌러 입력하세요";
+    $("inputBar").classList.toggle("proxy", !!proxy);
+  }
   $("btnUser").textContent = S.role === "admin" ? "👤 관리자" : S.viewOnly ? "👁 보기 전용" : `👤 ${S.members.find((m) => m.id === S.me)?.name ?? ""}`;
-  $("legendRight").textContent = S.role === "admin" ? "관리자 · 전원 편집 가능" : S.viewOnly ? "보기 전용" : "🔒 본인 행만 편집";
+  $("legendRight").textContent = S.inputMode ? "✏ 입력 모드 · 칸을 눌러 편집" : S.viewOnly ? "보기 전용" : "보기 모드 · 편집은 [일정 입력]";
 
   // 필터 칩
   const parts = [...new Map(r.map((m) => [m.partId, m.partName ?? partName(m.partId)])).entries()];
@@ -292,7 +302,8 @@ function openEdit(mid, ds) {
     e: cur ? structuredClone(cur) : di.rest ? { status: "off" } : { status: "work", slots: ["", "", "", ""] } };
   if (!D.e.slots) D.e.slots = ["", "", "", ""];
   $("eTitle").textContent = `${m?.name ?? ""} · ${di.d.getMonth() + 1}월 ${di.d.getDate()}일 (${di.wd})`;
-  $("eSub").textContent = `${m?.partName ?? partName(m?.partId)} · ${di.hol || di.comp ? `${di.hol || di.comp} · 휴일` : di.rest ? "주말 · 기본 휴무" : "평일 · 기본 근무"}`;
+  const proxyNote = S.role !== "admin" && mid !== S.me ? ` · ✋ ${S.members.find((x) => x.id === S.me)?.name ?? ""} 님이 대신 입력` : "";
+  $("eSub").textContent = `${m?.partName ?? partName(m?.partId)} · ${di.hol || di.comp ? `${di.hol || di.comp} · 휴일` : di.rest ? "주말 · 기본 휴무" : "평일 · 기본 근무"}${proxyNote}${cur?.by ? ` · (지난번 ${cur.by} 님이 대신 입력)` : ""}`;
   $("eStatus").innerHTML = Object.entries(ST).map(([k, v]) => `<button data-s="${k}" class="k-${k}">${v.label}</button>`).join("");
   $("eErr").textContent = "";
   drawEdit();
@@ -397,6 +408,8 @@ async function saveEntry(o) {
     await S.store.set(`credits/${prev.substFor}`, { usedOn: DELETE, usedBy: DELETE });
   }
   if (o?.status === "subst") await S.store.set(`credits/${o.substFor}`, { usedOn: ds, usedBy: mid });
+  // 대신 입력이면 입력자 이름을 남김
+  if (o && S.role !== "admin" && mid !== S.me) o.by = S.members.find((m) => m.id === S.me)?.name ?? "";
   // 3) 주간 문서 저장 (처음 저장할 때 그 주 명단을 고정)
   const patch = { days: { [mid]: { [ds]: o ? fullPatch(o) : DELETE } }, updatedAt: new Date().toISOString(), updatedBy: S.role === "admin" ? "관리자" : (S.members.find((m) => m.id === S.me)?.name ?? "") };
   if (!S.week.roster?.length) patch.roster = rosterNow();
@@ -442,7 +455,7 @@ async function onPrevDay() {
 
 /* ───────── 지난주 복사 ───────── */
 async function copyLastWeek() {
-  const targets = S.role === "admin" ? roster().map((m) => m.id) : [S.me];
+  const targets = inputTarget() ? [inputTarget()] : roster().map((m) => m.id);
   if (S.week.locked && S.role !== "admin") return toast("마감된 주차입니다");
   const lw = await getWeekDoc(addDays(S.monday, -7));
   const ds = days();
@@ -663,7 +676,8 @@ function bind() {
   });
   $("btnCal").onclick = openCalendar;
   bindMonth();
-  $("btnInput").onclick = () => { S.inputMode = true; S.view = "week"; render(); window.scrollTo({ top: 0 }); };
+  $("btnInput").onclick = () => { S.inputMode = true; S.inputFor = null; S.view = "week"; render(); window.scrollTo({ top: 0 }); };
+  $("inputFor").onchange = (ev) => { S.inputFor = ev.target.value || null; render(); };
   $("mNav").onclick = (ev) => {
     const b = ev.target.closest("[data-mv]"); if (!b) return;
     const v = b.dataset.mv;

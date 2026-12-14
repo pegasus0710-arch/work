@@ -421,3 +421,29 @@ table.ws{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed
 .who .ptitle{margin:6px 2px 0;font-size:11.5px}
 .who .ptitle:first-child{margin-top:0}
 @media (max-width:360px){ .who button{font-size:14px;padding:9px 2px} }
+
+/* 대신 입력 */
+.inwho{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.inwho select{width:auto;padding:6px 10px;font-size:13.5px;font-weight:700;border-color:#9fd8b8;background:#fff}
+.inwho em{font-style:normal}
+.inputbar.proxy{background:#fff6e0;border-color:#f2d58a;color:#6b4a00}
+.inputbar.proxy select{border-color:#f2c94c}
+@media (max-width:760px){ .inwho select{font-size:13px;max-width:62vw} .inwho em{font-size:11.5px;width:100%} }
+
+/* PC 월간 전체: 직원별 상태 목록 (모바일은 숫자만) */
+.mlist{display:grid;grid-template-columns:1fr 1fr;gap:2px 6px}
+.mcnts{display:none}
+.mp{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:11.5px;line-height:1.35;min-width:0}
+.mp b{font-weight:600;color:#334;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mp i{font-style:normal;font-size:10.5px;font-weight:700;border-radius:4px;padding:0 4px;white-space:nowrap;flex:none}
+.mp i.c-w{background:#e3ecfb;color:#1f4f9e}
+.mp i.c-hw{background:#cfe3ff;color:#123f85}
+.mp i.c-h{background:#ffe3c4;color:#6b3b00}
+.mp i.c-a{background:var(--yc);color:#3c2000}
+.mp i.c-g{background:var(--gg);color:#0d3b20}
+.mp i.c-s{background:var(--dh);color:#3c2f00}
+.mp i.c-o{background:#eceff4;color:#7d8799}
+.mp i.c-e{background:#fde8e8;color:#b23a3a}
+.mprest{grid-column:1/-1;font-size:11px;color:#8a93a6;text-align:center;padding-top:1px}
+@media (max-width:1100px){ .mlist{grid-template-columns:1fr} }
+@media (max-width:760px){ .mlist{display:none} .mcnts{display:flex;flex-direction:column;gap:3px} }
