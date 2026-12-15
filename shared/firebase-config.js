@@ -15,7 +15,7 @@ export const firebaseConfig = {
   appId: "1:774656142916:web:ca3ac939d0d4e4d4921611",
 };
 
-export const TEAM_EMAIL = "team.weekly@gmail.com";
+export const TEAM_EMAIL = "pegasus0710@gmail.com";
 export const ADMIN_EMAIL = "goraebab@kakao.com";
 
 export const DEMO_MODE = !firebaseConfig.apiKey;
