@@ -29,6 +29,7 @@
     <form id="fTeam">
       <input type="password" id="teamPw" placeholder="팀 비밀번호" autocomplete="current-password" required>
       <button class="btn pri wide">들어가기</button>
+      <label class="remember"><input type="checkbox" id="remember" checked> 이 기기에서 로그인 유지 <small>(공용 PC는 해제)</small></label>
     </form>
     <details class="admlogin">
       <summary>관리자 로그인</summary>
@@ -158,20 +159,10 @@
     <div class="mh"><div><h3 id="eTitle"></h3><p class="muted" id="eSub"></p></div><button class="x" data-close>✕</button></div>
     <div class="lbl">상태</div>
     <div class="st" id="eStatus"></div>
-    <div id="eRestWork" class="box hw" hidden>
-      <div class="lbl">휴일 근무 내용 <em>*</em></div>
-      <input id="eEvent" placeholder="예: 웨딩박람회">
-      <div class="lbl">대체휴무 적립</div>
-      <div class="seg sm" id="eCredit"><button data-a="1" class="on">1일</button><button data-a="0.5">0.5일</button><button data-a="0">적립 안 함</button></div>
-    </div>
     <div id="eSlotsBox">
       <div class="lbl row">장소 / 일정 <button class="link" id="eSame">↓ 출근값으로 전체 동일</button></div>
       <div id="eSlots"></div>
       <div id="eTimeBox" hidden><div class="lbl">반반차 시간 <em>*</em></div><input id="eTime" placeholder="예: 09~11시"></div>
-    </div>
-    <div id="eSubstBox" hidden>
-      <div class="lbl">대체할 근무일 선택 <em>*</em></div>
-      <div id="eCredits"></div>
     </div>
     <div class="lbl" id="eMemoLbl">메모 (특이사항에 표시)</div>
     <input id="eMemo" placeholder="선택">
@@ -208,7 +199,7 @@
     <div class="mh"><div><h3>관리자</h3><p class="muted">구성원 · 파트 · 휴일 · 대체휴무 · 주차 관리</p></div><button class="x" data-close>✕</button></div>
     <div class="tabs" id="aTabs">
       <button data-t="members" class="on">구성원</button><button data-t="parts">파트</button>
-      <button data-t="holidays">휴일</button><button data-t="credits">대체휴무</button><button data-t="week">주차 관리</button>
+      <button data-t="holidays">휴일</button><button data-t="week">주차 관리</button>
     </div>
     <div id="aBody"></div>
   </div>
@@ -221,6 +212,7 @@
     <ol class="iossteps" id="iosSteps"></ol>
   </div>
 </div>
+<div class="offline" id="offlineBar" hidden>📡 인터넷 연결이 끊겼습니다 · 지금은 저장되지 않습니다</div>
 <div class="toast" id="toast" hidden></div>
 <script type="module" src="js/app.js"></script>
 </body>

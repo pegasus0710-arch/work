@@ -50,7 +50,15 @@ export function rosterNow() {
   return sortMembers(S.members.filter((m) => (m.status ?? "active") === "active"))
     .map((m) => ({ id: m.id, name: m.name, partId: m.partId, partName: partName(m.partId) }));
 }
-const roster = () => (S.week.roster?.length ? S.week.roster : rosterNow());
+// 지난 주차: 그 주에 고정된 명단 그대로 · 이번 주와 미래 주차: 현재 명단 + 그 주에 입력이 있는 사람
+function roster(wk = S.week, monday = S.monday) {
+  const frozen = wk.roster || [];
+  if (frozen.length && monday < mondayOf(new Date())) return frozen;
+  const now = rosterNow();
+  const ids = new Set(now.map((m) => m.id));
+  const extra = frozen.filter((m) => !ids.has(m.id) && Object.keys(wk.days?.[m.id] || {}).length);
+  return extra.length ? sortMembers([...now, ...extra]) : now;
+}
 
 export function dayInfo(d) {
   const ds = fmt(d), w = d.getDay();
@@ -62,17 +70,6 @@ export function dayInfo(d) {
 }
 const days = () => weekDays(S.monday).map(dayInfo);
 
-// 남은 대체휴무 = 안 쓴 적립 − 아직 근무로 갚지 않은 선사용
-export function balance(mid, exceptCreditUsedOn) {
-  let n = 0;
-  for (const c of S.credits) {
-    if (c.memberId !== mid) continue;
-    if (c.advance) { if (!c.settledBy && c.date !== exceptCreditUsedOn) n -= Number(c.amount || 1); }
-    else if (!c.usedOn || c.usedOn === exceptCreditUsedOn) n += Number(c.amount || 0);
-  }
-  return n;
-}
-const advIdOf = (mid, ds) => `${mid}_adv_${ds}`;
 const fmtAmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 function entryOf(mid, ds) { return S.week.days?.[mid]?.[ds] ?? null; }
@@ -82,26 +79,23 @@ function isComplete(e, di) {
   const s = e.slots || [];
   const filled = (idx) => idx.every((i) => (s[i] || "").trim());
   switch (e.status) {
-    case "work": return filled([0, 1, 2, 3]) && (!di.rest || !!(e.event || "").trim());
+    case "work": return filled([0, 1, 2, 3]);
     case "qtr": return filled([0, 1, 2, 3]) && !!(e.time || "").trim();
     case "am": return filled([2, 3]);
     case "pm": return filled([0, 1]);
-    case "official": return !!(e.reason || "").trim();
-    case "subst": return !!e.substFor;
+    case "official": return !!(e.memo || e.reason || "").trim();
+    case "subst": return true;
     default: return true;
   }
 }
 
-export function noteOf(e, di) {
+export function noteOf(e, di, mid) {
   if (!e) return "";
   const p = [];
-  if (e.status === "subst" && e.substLabel) p.push(e.substLabel);
+  if (e.status === "subst" && e.substLabel && !e.memo) p.push(e.substLabel); // 예전 기록
   if (e.status === "qtr") p.push(`반반차 ${e.time || ""}`.trim());
   if (["am", "pm", "qtr", "annual", "official", "subst"].includes(e.status) && e.reason) p.push(e.reason);
-  if (di.rest && WORKLIKE.includes(e.status)) {
-    const a = Number(e.credit ?? 1);
-    p.push(e.event ? `${e.event}${a ? ` (대체 +${fmtAmt(a)})` : ""}` : a ? `휴일근무 → 대체 +${fmtAmt(a)}` : "휴일근무");
-  }
+  if (di.rest && WORKLIKE.includes(e.status) && e.event && !e.memo) p.push(e.event); // 예전 기록
   if (e.memo) p.push(e.memo);
   return p.join(" · ");
 }
@@ -132,7 +126,7 @@ export function buildTable({ list, forExport = false, noteRow = true }) {
     const grid = [[], [], [], []];
     ds.forEach((di) => {
       const e = entryOf(m.id, di.ds);
-      const at = ed ? ` data-m="${m.id}" data-d="${di.ds}"` : "";
+      const at = ed ? ` data-m="${esc(m.id)}" data-d="${di.ds}"` : "";
       const edc = ed ? " ed" : "";
       if (!e && di.rest) { grid[0].push(`<td class="off s-off ${di.cls}${edc}" rowspan="4"${at}>${esc(di.hol || di.comp ? "휴무" : "휴무")}</td>`); return; }
       if (!e) { for (let r = 0; r < 4; r++) grid[r].push(`<td class="${di.cls} empty${edc}"${at}></td>`); return; }
@@ -148,20 +142,19 @@ export function buildTable({ list, forExport = false, noteRow = true }) {
       else { for (let r = 0; r < 4; r++) slot(r); }
     });
 
-    const bal = balance(m.id);
     for (let r = 0; r < 4; r++) {
       let tr = r === 0 ? `<tr class="grp">` : "<tr>";
       if (r === 0) {
         if (m.partId !== lastPart) { tr += `<td class="pt c0" rowspan="${perPart[m.partId] * rows}">${esc(m.partName ?? partName(m.partId))}</td>`; lastPart = m.partId; }
-        tr += `<td class="nm c1${mine ? " mine-nm" : ""}" rowspan="${rows}">${esc(m.name)}${!forExport && bal ? `<small>${bal < 0 ? `선사용 ${fmtAmt(-bal)}` : `대체 잔여 ${fmtAmt(bal)}`}</small>` : ""}</td>`;
+        tr += `<td class="nm c1${mine ? " mine-nm" : ""}" rowspan="${rows}">${esc(m.name)}</td>`;
       }
       tr += `<td class="lb c2">${SLOT_NAMES[r]}</td>${grid[r].join("")}</tr>`;
       h.push(tr);
     }
     if (noteRow) {
       h.push(`<tr class="note"><td class="lb c2">특이사항</td>${ds.map((di) => {
-        const ed2 = !forExport && canEdit(m.id) ? ` ed" data-m="${m.id}" data-d="${di.ds}` : "";
-        return `<td class="${di.cls}${ed2}" title="${esc(noteOf(entryOf(m.id, di.ds), di))}">${esc(noteOf(entryOf(m.id, di.ds), di))}</td>`;
+        const ed2 = !forExport && canEdit(m.id) ? ` ed" data-m="${esc(m.id)}" data-d="${di.ds}` : "";
+        return `<td class="${di.cls}${ed2}" title="${esc(noteOf(entryOf(m.id, di.ds), di, m.id))}">${esc(noteOf(entryOf(m.id, di.ds), di, m.id))}</td>`;
       }).join("")}</tr>`);
     }
   }
@@ -208,7 +201,7 @@ export function render() {
   $("moreProg").textContent = `${weekLabel(S.monday)} · ${$("progTxt").textContent}`;
   if (S.inputMode) {
     const opts = (S.role === "admin" ? [`<option value="">전원 (관리자)</option>`] : [])
-      .concat(r.map((m) => `<option value="${m.id}">${esc(m.name)}${m.id === S.me ? " (본인)" : ""} · ${esc(m.partName ?? partName(m.partId))}</option>`));
+      .concat(r.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}${m.id === S.me ? " (본인)" : ""} · ${esc(m.partName ?? partName(m.partId))}</option>`));
     $("inputFor").innerHTML = opts.join("");
     $("inputFor").value = S.inputFor || (S.role === "admin" ? "" : S.me || "");
     const proxy = S.role !== "admin" && S.inputFor && S.inputFor !== S.me;
@@ -222,7 +215,7 @@ export function render() {
   const parts = [...new Map(r.map((m) => [m.partId, m.partName ?? partName(m.partId)])).entries()];
   const chips = [["all", "전체 보기"], ...parts.map(([id, n]) => [`part:${id}`, n])];
   if (!chips.some(([k]) => k === S.filter)) S.filter = "all";
-  $("filterChips").innerHTML = chips.map(([k, n]) => `<button data-f="${k}" class="${S.filter === k ? "on" : ""}">${esc(n)}</button>`).join("");
+  $("filterChips").innerHTML = chips.map(([k, n]) => `<button data-f="${esc(k)}" class="${S.filter === k ? "on" : ""}">${esc(n)}</button>`).join("");
 
   $("viewWeek").hidden = S.view !== "week";
   $("viewDay").hidden = S.view !== "day";
@@ -251,7 +244,7 @@ function renderDay() {
     else if (!e) { empty++; body = `<div class="cs">${SLOT_NAMES.map((n) => `<div class="v e"><small>${n}</small>—</div>`).join("")}</div>`; }
     else if (ST[e.status]?.off) { off++; body = `<div class="band s-${e.status}">${ST[e.status].label}</div>`; }
     else {
-      if (e.status === "work") work++; else half++;
+      work++; if (e.status !== "work") half++;
       if (!comp) empty++;
       const s = e.slots || [];
       body = `<div class="cs">${SLOT_NAMES.map((n, i) => {
@@ -260,22 +253,30 @@ function renderDay() {
         return `<div class="v${isHalf ? " x" : !v ? " e" : di.rest ? " hw" : ""}"><small>${n}</small>${esc(v || "—")}</div>`;
       }).join("")}</div>`;
     }
-    const note = noteOf(e, di);
-    const ed = canEdit(m.id) ? ` ed" data-m="${m.id}" data-d="${di.ds}` : "";
+    const note = noteOf(e, di, m.id);
+    const ed = canEdit(m.id) ? ` ed" data-m="${esc(m.id)}" data-d="${di.ds}` : "";
     out.push(`<div class="dl${ed}"><div class="nm"><b>${esc(m.name)}</b><small>${esc(m.partName ?? "")}</small></div>${body}${note ? `<div class="n">📝 ${esc(note)}</div>` : ""}</div>`);
   }
-  $("daySum").innerHTML = `<div>근무<b>${work}</b></div><div>휴무·휴가<b>${off}</b></div><div>반차·반반차<b>${half}</b></div><div class="red">미입력<b>${empty}</b></div>`;
+  $("daySum").innerHTML = `<div>근무<b>${work}</b>${half ? `<small>반차 ${half} 포함</small>` : ""}</div><div>휴무·휴가<b>${off}</b></div><div class="red">미입력<b>${empty}</b></div>`;
   $("dayList").innerHTML = out.join("") || `<p class="muted" style="text-align:center;padding:30px">구성원이 없습니다</p>`;
 }
 
 /* ───────── 데이터 불러오기 ───────── */
 export async function loadBase() {
-  const [settings, members, credits] = await Promise.all([S.store.get("settings/main"), S.store.list("members"), S.store.list("credits")]);
+  const [settings, members] = await Promise.all([S.store.get("settings/main"), S.store.list("members")]);
   S.settings = { parts: [], companyHolidays: {}, places: [], ...(settings || {}) };
   S.members = members;
-  S.credits = credits;
 }
-export async function reloadCredits() { S.credits = await S.store.list("credits"); }
+// 다른 사람이 바꾼 구성원·적립·휴일·장소도 새로고침 없이 반영
+let liveOff = [];
+export function startLive() {
+  stopLive();
+  liveOff = [
+    S.store.watch("settings/main", (d) => { if (d) { S.settings = { parts: [], companyHolidays: {}, places: [], ...d }; render(); } }),
+    S.store.watchList("members", (l) => { S.members = l; render(); }),
+  ];
+}
+function stopLive() { liveOff.forEach((f) => { try { f?.(); } catch {} }); liveOff = []; }
 
 function watchWeek() {
   S.unwatch?.();
@@ -291,11 +292,15 @@ export function goToDay(ds, view = "day") {
 }
 function goWeek(monday) { S.monday = mondayOf(monday); S.week = S.weekCache[weekId(S.monday)] || {}; render(); watchWeek(); }
 
-async function getWeekDoc(monday) {
+async function getWeekDoc(monday, fresh = false) {
   const wid = weekId(monday);
   if (wid === weekId(S.monday)) return S.week;
-  if (!S.weekCache[wid]) S.weekCache[wid] = (await S.store.get(`weeks/${wid}`)) || {};
-  return S.weekCache[wid];
+  const c = S.weekCache[wid];
+  if (!fresh && c && c._t && Date.now() - c._t < 30000) return c;
+  const data = (await S.store.get(`weeks/${wid}`)) || {};
+  Object.defineProperty(data, "_t", { value: Date.now(), enumerable: false });
+  S.weekCache[wid] = data;
+  return data;
 }
 
 /* ───────── 편집 ───────── */
@@ -310,6 +315,8 @@ function openEdit(mid, ds) {
     e: cur ? structuredClone(cur) : di.rest ? { status: "off" } : { status: "work", slots: ["", "", "", ""] } };
   if (!D.e.slots) D.e.slots = ["", "", "", ""];
   if (D.e.reason) { D.e.memo = [D.e.reason, D.e.memo].filter(Boolean).join(" · "); delete D.e.reason; } // 예전 '사유'는 메모로 합침
+  if (D.e.status === "subst" && D.e.substLabel && !D.e.memo) D.e.memo = D.e.substLabel; // 예전 대체 근무일 표시는 메모로
+  if (D.e.event && !D.e.memo) D.e.memo = D.e.event; // 예전 휴일근무 내용은 메모로
   $("eTitle").textContent = `${m?.name ?? ""} · ${di.d.getMonth() + 1}월 ${di.d.getDate()}일 (${di.wd})`;
   const proxyNote = S.role !== "admin" && mid !== S.me ? ` · ✋ ${S.members.find((x) => x.id === S.me)?.name ?? ""} 님이 대신 입력` : "";
   $("eSub").textContent = `${m?.partName ?? partName(m?.partId)} · ${di.hol || di.comp ? `${di.hol || di.comp} · 휴일` : di.rest ? "주말 · 기본 휴무" : "평일 · 기본 근무"}${proxyNote}${cur?.by ? ` · (지난번 ${cur.by} 님이 대신 입력)` : ""}`;
@@ -326,34 +333,17 @@ function drawEdit() {
   [...$("eStatus").children].forEach((b) => b.classList.toggle("on", b.dataset.s === e.status));
   const workish = WORKLIKE.includes(e.status);
   $("eSlotsBox").hidden = !workish;
-  $("eRestWork").hidden = !(workish && di.rest);
   $("eTimeBox").hidden = e.status !== "qtr";
-  $("eSubstBox").hidden = e.status !== "subst";
   // 입력은 메모 하나로 통일 (공가만 필수)
   $("eMemoLbl").innerHTML = st.reasonReq ? `메모 <em>*</em> (공가 사유)` : "메모 (특이사항에 표시)";
-  $("eMemo").placeholder = st.reasonReq ? st.reason : e.status === "subst" ? "예: 1/9 입주박람회 근무 예정" : "선택";
+  $("eMemo").placeholder = st.reasonReq ? st.reason : e.status === "subst" ? "예: 13일 웨딩박람회 대체" : "선택";
   $("eMemo").value = e.memo || "";
   $("eTime").value = e.time || "";
-  $("eEvent").value = e.event || "";
-  const a = String(e.credit ?? 1);
-  [...$("eCredit").children].forEach((b) => b.classList.toggle("on", b.dataset.a === a));
   if (workish) {
     $("eSlots").innerHTML = SLOT_NAMES.map((n, i) => {
       const half = (e.status === "am" && i < 2) || (e.status === "pm" && i > 1);
       return `<div class="slot"><span>${n}</span><input data-i="${i}" list="placeList" ${half ? `disabled value="반차"` : `value="${esc(e.slots[i] || "")}" placeholder="${i === 0 ? "예: 사무실" : ""}"`}></div>`;
     }).join("") + `<datalist id="placeList">${(S.settings.places || []).map((p) => `<option value="${esc(p)}">`).join("")}</datalist>`;
-  }
-  if (e.status === "subst") {
-    const advId = advIdOf(D.mid, D.ds);
-    const adv = S.credits.find((c) => c.id === advId);
-    const list = S.credits.filter((c) => !c.advance && c.memberId === D.mid && (!c.usedOn || c.usedOn === D.ds)).sort((x, y) => x.date.localeCompare(y.date));
-    const isAdv = e.substFor === advId;
-    const picked = isAdv ? -1 : e.substFor ? Number(S.credits.find((c) => c.id === e.substFor)?.amount || 0) : 0;
-    const left = balance(D.mid, D.ds) - (isAdv ? 1 : picked);
-    $("eCredits").innerHTML =
-      list.map((c) => { const d = parse(c.date); return `<button class="cr ${e.substFor === c.id ? "on" : ""}" data-c="${c.id}"><span class="rd"></span><span><b>${d.getMonth() + 1}/${d.getDate()} (${WD[d.getDay()]})</b> ${esc(c.event || "휴일근무")}</span><small>${fmtAmt(Number(c.amount))}일</small></button>`; }).join("")
-      + `<button class="cr adv ${isAdv ? "on" : ""}" data-c="${advId}"><span class="rd"></span><span><b>⏳ 먼저 쉬고 나중에 근무</b><br><span class="muted">${adv?.settledBy ? `✅ ${esc(adv.settledDate || "")} 휴일근무로 정산됨` : "휴일근무를 입력하면 자동으로 연결됩니다"}</span></span></button>`
-      + `<p class="muted" style="margin-top:6px">${list.length ? "" : "적립된 대체휴무가 없어도 ⏳ 선사용으로 쉴 수 있어요. "}저장 후 남는 대체휴무: <b class="${left < 0 ? "neg" : ""}">${fmtAmt(left)}일</b>${left < 0 ? " (나중에 휴일근무로 채워야 함)" : ""}</p>`;
   }
   pvNote();
 }
@@ -367,9 +357,8 @@ function readForm() {
   if (e.status === "pm") { e.slots[2] = ""; e.slots[3] = ""; }
   e.memo = $("eMemo").value.trim();
   e.time = $("eTime").value.trim();
-  e.event = $("eEvent").value.trim();
 }
-function pvNote() { readForm(); $("eNotePv").textContent = noteOf(cleanEntry(D.e, D.di), D.di) || "—"; }
+function pvNote() { readForm(); $("eNotePv").textContent = noteOf(cleanEntry(D.e, D.di), D.di, D.mid) || "—"; }
 
 function cleanEntry(e, di) {
   const o = { status: e.status };
@@ -377,16 +366,6 @@ function cleanEntry(e, di) {
   if (workish) o.slots = [...e.slots];
   if (e.memo) o.memo = e.memo;
   if (e.status === "qtr" && e.time) o.time = e.time;
-  if (e.status === "subst" && e.substFor) {
-    o.substFor = e.substFor;
-    const c = S.credits.find((x) => x.id === e.substFor);
-    if (e.substFor === advIdOf(D.mid, D.ds)) {
-      const w = c?.settledBy && S.credits.find((x) => x.id === c.settledBy);
-      o.substLabel = w ? `${parse(w.date).getDate()}일 ${w.event || "휴일근무"}` : "선사용";
-    } else if (c) o.substLabel = `${parse(c.date).getDate()}일 ${c.event || "휴일근무"}`;
-    else if (e.substLabel) o.substLabel = e.substLabel;
-  }
-  if (workish && di.rest) { o.event = e.event; o.credit = Number(e.credit ?? 1); }
   return o;
 }
 
@@ -396,69 +375,28 @@ function validate(o, di) {
     const miss = need.filter((i) => !(o.slots[i] || "").trim()).map((i) => SLOT_NAMES[i]);
     if (miss.length) return `${miss.join("·")} 칸을 입력하세요`;
     if (o.status === "qtr" && !o.time) return "반반차 시간을 입력하세요";
-    if (di.rest && !o.event) return "휴일 근무 내용을 입력하세요 (예: 웨딩박람회)";
   }
   if (o.status === "official" && !o.memo) return "공가 사유를 메모에 입력하세요";
-  if (o.status === "subst" && !o.substFor) return "대체할 근무일을 선택하세요";
   return "";
 }
 
 function fullPatch(o) { const p = {}; FIELDS.forEach((f) => (p[f] = o && f in o ? o[f] : DELETE)); return p; }
 
 async function saveEntry(o) {
-  const { mid, ds, di, prev } = D;
+  const { mid, ds } = D;
   const wid = weekId(S.monday);
-  const creditId = `${mid}_${ds}`;
-  const myCredit = S.credits.find((c) => c.id === creditId);
-  // 1) 휴일근무 적립
-  if (o && di.rest && WORKLIKE.includes(o.status) && o.credit > 0) {
-    await S.store.set(`credits/${creditId}`, { memberId: mid, date: ds, event: o.event, amount: o.credit });
-    // 먼저 쉰 대체휴무(선사용)가 있으면 이 휴일근무로 자동 정산
-    if (!myCredit) {
-      const adv = S.credits.filter((c) => c.advance && c.memberId === mid && !c.settledBy).sort((a, b) => a.date.localeCompare(b.date))[0];
-      if (adv) {
-        await S.store.set(`credits/${creditId}`, { usedOn: adv.date, usedBy: mid });
-        await S.store.set(`credits/${adv.id}`, { settledBy: creditId, settledDate: ds });
-        const label = `${parse(ds).getDate()}일 ${o.event || "휴일근무"}`;
-        try { await S.store.set(`weeks/${weekId(mondayOf(parse(adv.date)))}`, { days: { [mid]: { [adv.date]: { substLabel: label } } } }); } catch {}
-        S.saveMsg = `저장 · ${adv.date.slice(5).replace("-", "/")}에 먼저 쉰 대체휴무와 연결했습니다`;
-      }
-    }
-  } else if (myCredit) {
-    if (myCredit.usedOn) toast(`이 날 적립분은 ${myCredit.usedOn}에 이미 사용됨 · 관리자 확인 필요`, 3500);
-    else await S.store.del(`credits/${creditId}`);
-  }
-  // 2) 대체휴무 사용 연결
-  const advId = advIdOf(mid, ds);
-  if (prev?.status === "subst" && prev.substFor && (o?.status !== "subst" || o.substFor !== prev.substFor)) {
-    if (prev.substFor === advId) {
-      // 선사용 취소: 연결됐던 휴일근무 적립은 다시 미사용으로
-      const adv = S.credits.find((c) => c.id === advId);
-      if (adv?.settledBy) await S.store.set(`credits/${adv.settledBy}`, { usedOn: DELETE, usedBy: DELETE });
-      if (adv) await S.store.del(`credits/${advId}`);
-    } else await S.store.set(`credits/${prev.substFor}`, { usedOn: DELETE, usedBy: DELETE });
-  }
-  if (o?.status === "subst") {
-    if (o.substFor === advId) await S.store.set(`credits/${advId}`, { memberId: mid, date: ds, advance: true, amount: 1, event: o.memo || "" });
-    else await S.store.set(`credits/${o.substFor}`, { usedOn: ds, usedBy: mid });
-  }
   // 대신 입력이면 입력자 이름을 남김
   if (o && S.role !== "admin" && mid !== S.me) o.by = S.members.find((m) => m.id === S.me)?.name ?? "";
-  // 3) 주간 문서 저장 (처음 저장할 때 그 주 명단을 고정)
+  // 명단은 저장할 때마다 그 시점 명단으로 갱신 → 주가 지나면 그대로 고정
   const patch = { days: { [mid]: { [ds]: o ? fullPatch(o) : DELETE } }, updatedAt: new Date().toISOString(), updatedBy: S.role === "admin" ? "관리자" : (S.members.find((m) => m.id === S.me)?.name ?? "") };
-  if (!S.week.roster?.length) patch.roster = rosterNow();
+  if (S.monday >= mondayOf(new Date()) || !S.week.roster?.length) patch.roster = roster();
   await S.store.set(`weeks/${wid}`, patch);
-  // 4) 장소 자동완성 학습
+  // 장소 자동완성 학습 (남이 추가한 장소를 지우지 않도록 '추가'만)
   if (o?.slots) {
-    const places = new Set(S.settings.places || []);
-    const before = places.size;
-    o.slots.forEach((v) => v && v !== "반차" && places.add(v));
-    if (places.size !== before) {
-      S.settings.places = [...places].slice(-400);
-      S.store.set("settings/main", { places: S.settings.places }).catch(() => {});
-    }
+    const known = new Set(S.settings.places || []);
+    const add = [...new Set(o.slots.filter((v) => v && v !== "반차" && !known.has(v)))];
+    if (add.length) S.store.addToArray("settings/main", "places", add).catch(() => {});
   }
-  await reloadCredits();
 }
 
 async function onSave() {
@@ -466,6 +404,7 @@ async function onSave() {
   const o = cleanEntry(D.e, D.di);
   const err = validate(o, D.di);
   if (err) { $("eErr").textContent = err; return; }
+  if (!navigator.onLine) { $("eErr").textContent = "인터넷에 연결돼 있지 않아 저장할 수 없습니다"; return; }
   $("eSave").disabled = true;
   S.saveMsg = ""; try { await saveEntry(o); $("mEdit").hidden = true; toast(S.saveMsg || "저장했습니다", S.saveMsg ? 3500 : 2200); render(); }
   catch (e) { console.error(e); $("eErr").textContent = "저장 실패: " + (e.code || e.message); }
@@ -482,7 +421,7 @@ async function onPrevDay() {
   readForm();
   for (let back = 1; back <= 7; back++) {
     const pd = addDays(parse(D.ds), -back);
-    const wk = await getWeekDoc(mondayOf(pd));
+    const wk = await getWeekDoc(mondayOf(pd), true);
     const src = wk.days?.[D.mid]?.[fmt(pd)];
     if (!src || !WORKLIKE.includes(src.status)) continue;
     D.e.status = "work";
@@ -499,7 +438,7 @@ async function onPrevDay() {
 async function copyLastWeek() {
   const targets = inputTarget() ? [inputTarget()] : roster().map((m) => m.id);
   if (S.week.locked && S.role !== "admin") return toast("마감된 주차입니다");
-  const lw = await getWeekDoc(addDays(S.monday, -7));
+  const lw = await getWeekDoc(addDays(S.monday, -7), true);
   const ds = days();
   const add = {};
   let n = 0;
@@ -514,9 +453,9 @@ async function copyLastWeek() {
   if (!n) return toast("복사할 근무 일정이 없습니다 (빈 평일만 채웁니다)");
   if (!confirm(`지난주 근무 일정 ${n}일을 이번 주 빈 평일에 복사할까요?\n(휴가·대체휴무는 복사하지 않습니다)`)) return;
   const patch = { days: add, updatedAt: new Date().toISOString() };
-  if (!S.week.roster?.length) patch.roster = rosterNow();
-  await S.store.set(`weeks/${weekId(S.monday)}`, patch);
-  toast(`${n}일 복사했습니다`);
+  patch.roster = roster();
+  try { await S.store.set(`weeks/${weekId(S.monday)}`, patch); toast(`${n}일 복사했습니다`); }
+  catch (e) { toast("복사 실패: " + (e.message || e.code), 3500); }
 }
 
 /* ───────── 이미지 출력 ───────── */
@@ -578,7 +517,7 @@ function showWho() {
   $("whoList").innerHTML = list.map((m) => {
     let t = "";
     if (m.partId !== lastPart) { t = `<div class="ptitle">${esc(partName(m.partId))}</div>`; lastPart = m.partId; }
-    return t + `<button data-id="${m.id}" class="${W.sel === m.id ? "on" : ""}">${esc(m.name)}<small>${esc(partName(m.partId))}</small></button>`;
+    return t + `<button data-id="${esc(m.id)}" class="${W.sel === m.id ? "on" : ""}">${esc(m.name)}<small>${esc(partName(m.partId))}</small></button>`;
   }).join("") || `<p class="muted" style="grid-column:1/-1">등록된 구성원이 없습니다. 관리자가 먼저 구성원을 등록해야 합니다.</p>`;
   $("pinPad").innerHTML = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"].map((k) => `<button data-k="${k}">${k}</button>`).join("");
   drawPin();
@@ -600,14 +539,21 @@ async function pinKey(k) {
   const pin = W.pin; W.pin = "";
   try {
     if (W.step === "enter") {
-      if ((m.failCount || 0) >= 5) { $("pinErr").textContent = "5회 틀려서 잠겼습니다 · 관리자에게 PIN 초기화를 요청하세요"; return drawPin(); }
+      const wait = Math.ceil(((m.lockUntil || 0) - Date.now()) / 60000);
+      if (wait > 0) { $("pinErr").textContent = `여러 번 틀려서 ${wait}분 뒤 다시 시도할 수 있어요 · 급하면 관리자에게 PIN 재발급 요청`; return drawPin(); }
       const ok = m.pinHash ? (await pinHash(m.id, pin)) === m.pinHash : pin === "0000";
       if (!ok) {
-        const fc = (m.failCount || 0) + 1; m.failCount = fc;
+        const fc = (m.failCount || 0) + 1;
+        if (fc >= 5) {
+          m.failCount = 0; m.lockUntil = Date.now() + 5 * 60000;
+          await S.store.set(`members/${m.id}`, { failCount: 0, lockUntil: m.lockUntil });
+          $("pinErr").textContent = "5번 틀려서 5분 동안 잠겼습니다"; return drawPin();
+        }
+        m.failCount = fc;
         await S.store.set(`members/${m.id}`, { failCount: fc });
         $("pinErr").textContent = `PIN이 틀렸습니다 (${fc}/5)`; return drawPin();
       }
-      if (!m.pinHash || m.pinTemp) { W.step = "new1"; $("pinErr").textContent = "임시 PIN입니다 · 새 PIN을 정해주세요"; return drawPin(); }
+      if (!m.pinHash || m.pinTemp) { W.step = "new1"; $("pinErr").textContent = "관리자가 준 임시 PIN입니다 · 본인만 아는 새 PIN을 정해주세요"; return drawPin(); }
       if (m.failCount) await S.store.set(`members/${m.id}`, { failCount: 0 });
       return enterAs(m.id);
     }
@@ -636,9 +582,10 @@ function enterAs(mid, viewOnly = false) {
 
 async function afterAuth(role) {
   S.role = role;
-  if (!role) { show("scrLogin"); return; }
+  if (!role) { stopLive(); show("scrLogin"); return; }
   try { await loadBase(); } catch (e) { console.error(e); show("scrLogin"); $("loginErr").textContent = /permission/.test(e.code || "") ? "로그인은 됐지만 데이터 권한이 없습니다 · Firestore 규칙 게시를 확인하세요" : "데이터를 불러오지 못했습니다: " + (e.code || e.message); S.store.signOut(); return; }
   if (S.store.demo) await seedDemo();
+  startLive();
   if (role === "admin") { S.me = null; S.viewOnly = false; show("scrMain"); goWeek(S.monday); return; }
   const me = ssGet("weekly:me");
   if (ssGet("weekly:view")) return enterAs(null, true);
@@ -656,16 +603,13 @@ async function seedDemo() {
   const mon = mondayOf(new Date());
   const d = (i) => fmt(addDays(mon, i));
   const sun = fmt(addDays(mon, -1));
-  await S.store.set(`credits/m2_${sun}`, { memberId: "m2", date: sun, event: "웨딩박람회", amount: 1, usedOn: d(4), usedBy: "m2" });
-  await S.store.set(`credits/m3_${sun}`, { memberId: "m3", date: sun, event: "율량근무", amount: 1, usedOn: d(1), usedBy: "m3" });
   const W4 = (a, b, c, e) => ({ status: "work", slots: [a, b, c, e] });
   const days = {
     m1: { [d(0)]: W4("사무실", "주간미팅", "사무실", "사무실"), [d(1)]: W4("사무실", "사업장", "사업장", "사무실"), [d(2)]: W4("사무실", "세종점", "세종전기", "사무실"), [d(3)]: W4("사무실", "서청주점", "제천점", "제천점"), [d(4)]: W4("충주점", "충주점", "도안점", "도안점") },
-    m2: { [d(0)]: W4("사무실", "주간미팅", "사무실", "사무실"), [d(1)]: W4("사무실", "사무실", "사무실", "사무실"), [d(2)]: W4("사무실", "사무실", "사무실", "사무실"), [d(3)]: W4("사무실", "사무실", "사무실", "사무실"), [d(4)]: { status: "subst", substFor: `m2_${sun}`, substLabel: `${addDays(mon, -1).getDate()}일 웨딩박람회` } },
-    m3: { [d(0)]: W4("사무실", "주간미팅", "사무실", "사무실"), [d(1)]: { status: "subst", substFor: `m3_${sun}`, substLabel: `${addDays(mon, -1).getDate()}일 율량근무` }, [d(2)]: W4("청주", "청주", "청주", "청주"), [d(3)]: W4("사무실", "사무실", "청주", "청주"), [d(4)]: W4("율량점", "율량점", "율량점", "율량점") },
-    m4: { [d(0)]: W4("사무실", "주간미팅", "사무실", "사무실"), [d(1)]: { status: "official", reason: "예비군" }, [d(2)]: { status: "am", slots: ["", "", "세종점", "사무실"], reason: "병원 방문" }, [d(3)]: { status: "annual", reason: "개인 일정" }, [d(5)]: { status: "work", slots: ["오송점", "입주박람회", "입주박람회", "오송점"], event: "입주박람회", credit: 1 } },
+    m2: { [d(0)]: W4("사무실", "주간미팅", "사무실", "사무실"), [d(1)]: W4("사무실", "사무실", "사무실", "사무실"), [d(2)]: W4("사무실", "사무실", "사무실", "사무실"), [d(3)]: W4("사무실", "사무실", "사무실", "사무실"), [d(4)]: { status: "subst", memo: `${addDays(mon, -1).getDate()}일 웨딩박람회 대체` } },
+    m3: { [d(0)]: W4("사무실", "주간미팅", "사무실", "사무실"), [d(1)]: { status: "subst", memo: `${addDays(mon, -1).getDate()}일 율량근무 대체` }, [d(2)]: W4("청주", "청주", "청주", "청주"), [d(3)]: W4("사무실", "사무실", "청주", "청주"), [d(4)]: W4("율량점", "율량점", "율량점", "율량점") },
+    m4: { [d(0)]: W4("사무실", "주간미팅", "사무실", "사무실"), [d(1)]: { status: "official", reason: "예비군" }, [d(2)]: { status: "am", slots: ["", "", "세종점", "사무실"], reason: "병원 방문" }, [d(3)]: { status: "annual", reason: "개인 일정" }, [d(5)]: { status: "work", slots: ["오송점", "입주박람회", "입주박람회", "오송점"], memo: "입주박람회" } },
   };
-  await S.store.set(`credits/m4_${d(5)}`, { memberId: "m4", date: d(5), event: "입주박람회", amount: 1 });
   await S.store.set(`weeks/${weekId(mon)}`, { days });
   await loadBase();
 }
@@ -682,12 +626,14 @@ const authMsg = (e) => {
 function bind() {
   $("fTeam").onsubmit = async (ev) => {
     ev.preventDefault(); $("loginErr").textContent = "";
-    try { await S.store.signInTeam($("teamPw").value); $("teamPw").value = ""; if (S.store.demo) ssSet("weekly:me", null); }
+    try { await S.store.signInTeam($("teamPw").value, $("remember").checked); $("teamPw").value = ""; if (S.store.demo) ssSet("weekly:me", null); }
     catch (e) { console.error(e); $("loginErr").textContent = "팀 " + authMsg(e); }
   };
   $("fAdmin").onsubmit = async (ev) => {
     ev.preventDefault(); $("loginErr").textContent = "";
-    try { await S.store.signInAdmin($("admEmail").value.trim(), $("admPw").value); $("admPw").value = ""; }
+    const email = $("admEmail").value.trim();
+    if (!S.store.demo && email.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) { $("loginErr").textContent = "관리자 계정이 아닙니다 · 팀 비밀번호는 위 칸에 입력하세요"; return; }
+    try { await S.store.signInAdmin(email, $("admPw").value, $("remember").checked); $("admPw").value = ""; }
     catch (e) { console.error(e); $("loginErr").textContent = "관리자 " + authMsg(e); }
   };
   $("btnAdmReset").onclick = async () => {
@@ -749,8 +695,6 @@ function bind() {
     const b = ev.target.closest("button"); if (!b) return;
     readForm(); if (D.e.status !== b.dataset.s) { D.e.reason = ""; } D.e.status = b.dataset.s; $("eErr").textContent = ""; drawEdit();
   };
-  $("eCredit").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; D.e.credit = Number(b.dataset.a); drawEdit(); };
-  $("eCredits").onclick = (ev) => { const b = ev.target.closest("[data-c]"); if (!b) return; readForm(); D.e.substFor = b.dataset.c; drawEdit(); };
   $("eSame").onclick = () => { readForm(); const v = D.e.slots[0] || D.e.slots[2]; if (!v) return toast("첫 칸을 먼저 입력하세요"); D.e.slots = D.e.slots.map(() => v); drawEdit(); };
   $("mEdit").addEventListener("input", pvNote);
   $("eSave").onclick = onSave;
@@ -806,7 +750,10 @@ armBack();
 (async function main() {
   bind();
   initInstall();
-  S.store = await createStore("weekly");
+  const net = () => ($("offlineBar").hidden = navigator.onLine);
+  window.addEventListener("online", net); window.addEventListener("offline", net); net();
+  try { S.store = await createStore("weekly"); }
+  catch (e) { console.error(e); show("scrLogin"); $("loginErr").textContent = "서버에 연결하지 못했습니다 · 인터넷 연결을 확인한 뒤 새로고침하세요"; return; }
   S.holidays = await loadHolidays("..");
   $("demoNote").hidden = !S.store.demo;
   if (!S.store.demo) $("admEmail").value = ADMIN_EMAIL;

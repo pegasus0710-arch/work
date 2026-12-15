@@ -60,7 +60,7 @@ export async function renderMonth() {
   const mem = sortMembers(S.members.filter((m) => (m.status ?? "active") === "active"));
   $("monthHead").innerHTML = `
     <button class="mnav" data-mn="-1">‹</button><b>${y}년 ${mo + 1}월</b><button class="mnav" data-mn="1">›</button>
-    <select id="monthWho"><option value="all">전체 보기</option>${mem.map((m) => `<option value="${m.id}" ${selWho === m.id ? "selected" : ""}>${esc(m.name)} · ${esc(partName(m.partId))}</option>`).join("")}</select>
+    <select id="monthWho"><option value="all">전체 보기</option>${mem.map((m) => `<option value="${esc(m.id)}" ${selWho === m.id ? "selected" : ""}>${esc(m.name)} · ${esc(partName(m.partId))}</option>`).join("")}</select>
     <span class="mhint">${personal ? "개인 일정 · 날짜를 누르면 그 주 표로" : "날짜를 누르면 그날 세부 일정"}</span>`;
 
   const first = mondayOf(new Date(y, mo, 1));

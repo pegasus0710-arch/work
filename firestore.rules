@@ -17,16 +17,17 @@ service cloud.firestore {
     }
     match /apps/weekly/members/{id} {
       allow write: if isAdmin();
-      allow update: if isTeam() && onlyChanges(["pinHash", "pinTemp", "failCount"]);
+      allow update: if isTeam() && onlyChanges(["pinHash", "pinTemp", "failCount", "lockUntil"]);
     }
     match /apps/weekly/weeks/{week} {
-      allow create: if isTeam();
+      // 팀 계정은 새 주차를 '마감된 상태'로 만들 수 없음 (마감은 관리자만)
+      allow create: if isAdmin() || (isTeam() && request.resource.data.get("locked", false) == false);
       allow update: if isAdmin()
         || (isTeam() && resource.data.get("locked", false) == false && !("locked" in request.resource.data.diff(resource.data).affectedKeys()));
       allow delete: if isAdmin();
     }
     match /apps/weekly/credits/{id} {
-      allow write: if isTeam();
+      allow write: if isAdmin();   // 예전 대체휴무 적립 기록 (지금은 사용 안 함 · 읽기만)
     }
 
     // ── 다음 업무 앱은 여기 아래에 match /apps/<앱이름>/... 를 추가 ──

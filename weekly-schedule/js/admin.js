@@ -1,7 +1,15 @@
 // 관리자 화면 — 구성원 · 파트 · 휴일 · 대체휴무 · 주차 관리
-import { S, esc, toast, partName, sortMembers, rosterNow, render, loadBase, reloadCredits, balance } from "./app.js";
+import { S, esc, toast, partName, sortMembers, rosterNow, render, loadBase, pinHash } from "./app.js";
 import { DELETE } from "../../shared/store.js";
 import { WD, parse, weekId, weekLabel } from "./date.js";
+
+// 1회용 임시 PIN: 0000 같은 공용 번호 대신 사람마다 무작위 4자리 (관리자만 한 번 보고 본인에게 전달)
+async function issuePin(id) {
+  let pin;
+  do { pin = String(1000 + Math.floor(Math.random() * 9000)); } while (/^(\d)\1{3}$/.test(pin));
+  return { pin, data: { pinHash: await pinHash(id, pin), pinTemp: true, failCount: 0, lockUntil: DELETE } };
+}
+const showPins = (rows) => alert(`임시 PIN (이 창을 닫으면 다시 볼 수 없습니다)\n\n${rows.map(([n, p]) => `${n} : ${p}`).join("\n")}\n\n본인에게 알려주세요. 처음 들어올 때 새 PIN으로 바꾸게 됩니다.`);
 
 const $ = (id) => document.getElementById(id);
 let tab = "members";
@@ -19,7 +27,7 @@ const saveParts = (parts) => S.store.set("settings/main", { parts });
 
 function draw() {
   [...$("aTabs").children].forEach((b) => b.classList.toggle("on", b.dataset.t === tab));
-  ({ members, parts, holidays, credits, week })[tab]();
+  ({ members, parts, holidays, week })[tab]();
 }
 
 /* ── 구성원 ── */
@@ -29,14 +37,14 @@ function members() {
   $("aBody").innerHTML = `
   <table class="atbl"><thead><tr><th>순서</th><th>이름</th><th>파트</th><th>상태</th><th>PIN</th><th></th></tr></thead><tbody>
   ${list.map((m) => {
-    const pin = (m.failCount || 0) >= 5 ? `<span class="tag red">잠김</span>` : !m.pinHash || m.pinTemp ? `<span class="tag">임시 0000</span>` : `<span class="tag blue">설정됨</span>`;
+    const pin = (m.lockUntil || 0) > Date.now() ? `<span class="tag red">잠김(5분)</span>` : !m.pinHash ? `<span class="tag red">0000 · 재발급 권장</span>` : m.pinTemp ? `<span class="tag">임시 PIN 발급됨</span>` : `<span class="tag blue">설정됨</span>`;
     return `<tr data-id="${m.id}">
       <td><input class="num" type="number" data-f="order" value="${m.order ?? 0}"></td>
       <td><input data-f="name" value="${esc(m.name)}"></td>
       <td><select data-f="partId">${partOpts(m.partId)}</select></td>
       <td><select data-f="status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${(m.status ?? "active") === k ? "selected" : ""}>${v}</option>`).join("")}</select></td>
       <td>${pin}</td>
-      <td style="white-space:nowrap"><button class="btn sm" data-a="pin">PIN 초기화</button> <button class="btn sm danger" data-a="del">삭제</button></td></tr>`;
+      <td style="white-space:nowrap"><button class="btn sm" data-a="pin">PIN 재발급</button> <button class="btn sm danger" data-a="del">삭제</button></td></tr>`;
   }).join("") || `<tr><td colspan="6" class="muted" style="padding:16px">아직 없습니다. 아래에서 추가하세요.</td></tr>`}
   </tbody></table>
   <div class="arow"><input id="nName" placeholder="이름"><select id="nPart">${partOpts()}</select><button class="btn pri" id="nAdd">＋ 추가</button></div>
@@ -45,7 +53,8 @@ function members() {
   <div class="arow"><button class="btn" id="bulkAdd">일괄 등록</button></div>
   <div class="hint">· 순서·이름·파트·상태는 바꾸면 바로 저장됩니다. 상태를 휴직/전출로 바꾸면 명단에서 빠지고 지난 기록은 남습니다.<br>
   · 이미 입력이 시작된 주차는 그 주 명단이 고정됩니다. 이번 주에 바로 반영하려면 [주차 관리] 탭의 "명단 다시 반영"을 누르세요.<br>
-  · PIN 초기화 → 임시 PIN 0000 으로 바뀌고, 본인이 처음 들어올 때 새 PIN을 정하게 됩니다.</div>`;
+  · PIN 재발급 → 사람마다 다른 임시 PIN(4자리)이 한 번 표시됩니다. 본인에게 알려주면 처음 들어올 때 새 PIN으로 바꿉니다.<br>
+  · "0000 · 재발급 권장"인 사람은 아직 공용 번호 0000으로 들어올 수 있어 다른 사람이 먼저 PIN을 정할 수 있습니다. 재발급해 주세요.</div>`;
 
   $("aBody").onchange = async (ev) => {
     const el = ev.target.closest("[data-f]"); const tr = ev.target.closest("tr[data-id]");
@@ -60,9 +69,10 @@ function members() {
     const tr = b.closest("tr[data-id]");
     if (b.dataset.a === "pin") {
       const m = S.members.find((x) => x.id === tr.dataset.id);
-      if (!confirm(`${m.name} 님의 PIN을 0000으로 초기화할까요?`)) return;
-      await S.store.set(`members/${m.id}`, { pinHash: DELETE, pinTemp: true, failCount: 0 });
-      toast("초기화했습니다 · 임시 PIN 0000"); refresh();
+      if (!confirm(`${m.name} 님의 PIN을 새로 발급할까요?\n(지금 PIN은 더 이상 쓸 수 없습니다)`)) return;
+      const { pin, data } = await issuePin(m.id);
+      await S.store.set(`members/${m.id}`, data);
+      showPins([[m.name, pin]]); refresh();
     }
     if (b.dataset.a === "del") {
       const m = S.members.find((x) => x.id === tr.dataset.id);
@@ -74,8 +84,10 @@ function members() {
       if (!S.settings.parts.length) return toast("파트를 먼저 만드세요");
       const partId = $("nPart").value;
       const order = Math.max(0, ...S.members.filter((m) => m.partId === partId).map((m) => m.order || 0)) + 1;
-      await S.store.set(`members/${S.store.newId()}`, { name, partId, order, status: "active", pinTemp: true, failCount: 0 });
-      toast(`${name} 추가`); refresh();
+      const id = S.store.newId();
+      const { pin, data } = await issuePin(id);
+      await S.store.set(`members/${id}`, { name, partId, order, status: "active", ...data });
+      showPins([[name, pin]]); refresh();
     }
     if (b.id === "bulkAdd") {
       const lines = $("bulk").value.split(/\n/).map((l) => l.split(/[,\t]/).map((x) => x.trim())).filter((x) => x[0] && x[1]);
@@ -83,13 +95,16 @@ function members() {
       const parts = [...S.settings.parts];
       for (const [pn] of lines) if (!parts.some((p) => p.name === pn)) parts.push({ id: S.store.newId(), name: pn, order: parts.length + 1 });
       await saveParts(parts);
-      const cnt = {};
+      const cnt = {}, pins = [];
       for (const [pn, name] of lines) {
         const pid = parts.find((p) => p.name === pn).id;
         cnt[pid] = (cnt[pid] ?? Math.max(0, ...S.members.filter((m) => m.partId === pid).map((m) => m.order || 0))) + 1;
-        await S.store.set(`members/${S.store.newId()}`, { name, partId: pid, order: cnt[pid], status: "active", pinTemp: true, failCount: 0 });
+        const id = S.store.newId();
+        const { pin, data } = await issuePin(id);
+        await S.store.set(`members/${id}`, { name, partId: pid, order: cnt[pid], status: "active", ...data });
+        pins.push([name, pin]);
       }
-      toast(`${lines.length}명 등록`); refresh();
+      showPins(pins); refresh();
     }
   };
 }
@@ -154,39 +169,15 @@ function holidays() {
   };
 }
 
-/* ── 대체휴무 ── */
-function credits() {
-  const mem = sortMembers(S.members);
-  const name = (id) => S.members.find((m) => m.id === id)?.name ?? "(삭제됨)";
-  const list = [...S.credits].sort((a, b) => b.date.localeCompare(a.date));
-  $("aBody").innerHTML = `
-  <div class="lbl">사원별 남은 대체휴무</div>
-  <div style="display:flex;flex-wrap:wrap;gap:6px">${mem.map((m) => `<span class="tag ${balance(m.id) ? "blue" : ""}">${esc(m.name)} ${fmtAmt(balance(m.id))}일</span>`).join("")}</div>
-  <div class="lbl">적립 내역 (휴일근무 입력 시 자동 적립)</div>
-  <table class="atbl"><thead><tr><th>사원</th><th>근무일</th><th>내용</th><th>일수</th><th>사용</th><th></th></tr></thead><tbody>
-  ${list.map((c) => `<tr data-id="${c.id}"><td>${esc(name(c.memberId))}</td><td>${c.date}${c.advance ? " (쉰 날)" : ""}</td><td>${esc(c.event || (c.advance ? "나중에 근무 예정" : ""))}</td><td>${fmtAmt(Number(c.amount))}</td>
-    <td>${c.advance ? (c.settledBy ? `<span class="tag">선사용 · ${c.settledDate} 근무로 정산</span>` : `<span class="tag red">선사용 · 근무 대기</span>`) : c.usedOn ? `<span class="tag">${c.usedOn} 사용</span>` : `<span class="tag blue">미사용</span>`}</td>
-    <td><button class="btn sm danger" data-a="del">삭제</button></td></tr>`).join("") || `<tr><td colspan="6" class="muted" style="padding:12px">없음</td></tr>`}
-  </tbody></table>
-  <div class="lbl">수동 적립 (앱 쓰기 전 이미 쌓인 대체휴무 등)</div>
-  <div class="arow"><select id="cMem">${mem.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select>
-    <input type="date" id="cDate"><input id="cEvent" placeholder="내용 (예: 13일 웨딩박람회)"><select id="cAmt" style="max-width:90px"><option value="1">1일</option><option value="0.5">0.5일</option></select>
-    <button class="btn pri" id="cAdd">＋ 적립</button></div>`;
-  $("aBody").onchange = null;
-  $("aBody").onclick = async (ev) => {
-    const b = ev.target.closest("button"); if (!b) return;
-    if (b.id === "cAdd") {
-      const memberId = $("cMem").value, date = $("cDate").value;
-      if (!memberId || !date) return toast("사원과 날짜를 고르세요");
-      await S.store.set(`credits/${memberId}_${date}`, { memberId, date, event: $("cEvent").value.trim() || "수동 적립", amount: Number($("cAmt").value), manual: true });
-      await reloadCredits(); draw(); render(); return;
-    }
-    if (b.dataset.a === "del") {
-      const c = S.credits.find((x) => x.id === b.closest("tr").dataset.id);
-      if (!confirm(`${name(c.memberId)} ${c.date} 적립을 삭제할까요?${c.usedOn ? "\n(이미 사용된 적립입니다. 사용한 날의 대체휴무는 그대로 남습니다)" : ""}`)) return;
-      await S.store.del(`credits/${c.id}`); await reloadCredits(); draw(); render();
-    }
-  };
+// 전체 데이터를 JSON 파일로 내려받기 (PIN 정보는 제외)
+async function backup() {
+  const [settings, members, credits, weeks] = await Promise.all([S.store.get("settings/main"), S.store.list("members"), S.store.list("credits"), S.store.list("weeks")]);
+  const clean = members.map(({ pinHash: _h, ...m }) => m);
+  const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), settings, members: clean, credits, weeks }, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `주간일정_백업_${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
 }
 
 /* ── 주차 관리 ── */
@@ -199,16 +190,19 @@ function week() {
     <button class="btn ${w.locked ? "" : "pri"}" id="wLock">${w.locked ? "마감 해제" : "이번 주 마감"}</button></div>
   <div class="arow"><span style="flex:1">이 주 명단: ${r ? `${r.length}명 고정됨 (${r.map((m) => esc(m.name)).join(", ")})` : "아직 고정 전 (현재 명단 사용 중)"}</span>
     <button class="btn" id="wRoster">명단 다시 반영</button></div>
-  <div class="hint">· 명단은 그 주에 처음 입력할 때 자동으로 고정됩니다. 그래서 나중에 파트를 옮기거나 사원이 바뀌어도 지난 주 표는 그대로 남습니다.<br>
-  · 이번 주에 구성원 변경을 바로 반영하려면 "명단 다시 반영"을 누르세요. 입력한 일정은 지워지지 않습니다.</div>
+  <div class="hint">· 이번 주와 앞으로의 주차는 항상 현재 구성원 기준으로 보입니다 (새로 등록한 사원도 바로 입력 가능).<br>
+  · 지난 주차는 그 주의 명단 그대로 남습니다. 지난 주차 명단을 지금 구성원으로 바꾸려면 "명단 다시 반영"을 누르세요.</div>
+  <div class="lbl">백업</div>
+  <div class="arow"><button class="btn" id="wBackup">⬇ 전체 백업 (JSON)</button><span class="muted">구성원·대체휴무·모든 주차 일정 · 한 달에 한 번 정도 받아두세요</span></div>
   <div class="lbl">비밀번호 관리</div>
   <div class="hint">· <b>팀 비번 변경</b>: Firebase 콘솔 → Authentication → 사용자 → 팀 계정 → 비밀번호 재설정<br>
   · <b>관리자 비번 분실</b>: 로그인 화면 → 관리자 로그인 → "비밀번호를 잊었어요"<br>
-  · <b>사원 PIN 분실·잠김</b>: [구성원] 탭 → PIN 초기화</div>`;
+  · <b>사원 PIN 분실·잠김</b>: [구성원] 탭 → PIN 재발급 (5번 틀리면 5분 뒤 자동으로 풀림)</div>`;
   $("aBody").onchange = null;
   $("aBody").onclick = async (ev) => {
     const b = ev.target.closest("button"); if (!b) return;
     const wid = weekId(S.monday);
+    if (b.id === "wBackup") { try { await backup(); toast("백업 파일을 내려받았습니다"); } catch (e) { toast("백업 실패: " + (e.code || e.message)); } return; }
     if (b.id === "wLock") { await S.store.set(`weeks/${wid}`, { locked: !w.locked }); toast(w.locked ? "마감 해제" : "마감했습니다"); setTimeout(draw, 300); }
     if (b.id === "wRoster") {
       if (!confirm("이번 주 명단을 현재 구성원으로 다시 반영할까요?")) return;
