@@ -124,8 +124,8 @@ function body(forExport = false) {
     const st = c < tgtMin ? "lo" : c > tgtMax ? "hi" : "";
     const dots = Array.from({ length: Math.max(3, c) }, (_, i) => `<i class="${i < done ? "on" : i < c ? "pl" : ""}"></i>`).join("");
     return `<tr class="${st}"><td><span class="pd" style="background:${partColor(r.partId)}"></span>${esc(r.name)}</td><td>${esc(r.partName ?? partName(r.partId))}</td>`
-      + `<td class="nn">${done}</td><td class="nn pl">${plan}</td><td class="cn"><b>${c}</b>회<span class="dots">${dots}</span></td><td class="pv">${pc == null ? "—" : `${pc}회`}</td>`
-      + `<td class="ms">${ms.map((x) => `<span class="${doneMonth(doc, y, x) ? "" : "fut"}">${x}월</span>`).join(", ") || "—"}</td></tr>`;
+      + `<td class="nn">${done}</td><td class="nn pl">${plan}</td><td class="cn"><b>${c}</b>회<span class="dots">${dots}</span></td>`
+      + `<td class="ms">${ms.map((x) => `<span class="${doneMonth(doc, y, x) ? "" : "fut"}">${x}월</span>`).join(", ") || "—"}</td><td class="pv">${pc == null ? "—" : `${pc}회`}</td></tr>`;
   }).join("");
   const under = rows.filter((r) => (cnt[r.id]?.months.length || 0) < tgtMin).length;
   const maxC = Math.max(0, ...rows.map((r) => cnt[r.id]?.months.length || 0));
@@ -142,7 +142,7 @@ function body(forExport = false) {
     ${forExport ? "" : `<span class="r">${adm ? "누구나 수정 가능 · 칸을 눌러 사람·매장 지정" : "보기 전용 접속 · 이름을 골라 들어오면 수정할 수 있어요"}${doc.updatedBy ? ` · 마지막 수정 ${esc(doc.updatedBy)}` : ""}</span>`}</div>
   <div class="ivwrap"><div class="ivgrid">${cards.join("")}</div>
     <div class="ivside"><h3>담당별 연간 참여 합계</h3><p>${y}년 입력 기준 · 합계 = 참여(지난 달) + 예정 · 목표 ${tgtMin === tgtMax ? `${tgtMin}회` : `${tgtMin}~${tgtMax}회`} · 빨간 줄 = 목표 미만</p>
-      <table><tr><th>담당</th><th>파트</th><th>참여</th><th>예정</th><th>${y}년 합계</th><th>전년도</th><th>월</th></tr>${tr || `<tr><td colspan="7" class="muted">구성원이 없습니다</td></tr>`}</table>
+      <table><tr><th>담당</th><th>파트</th><th>참여</th><th>예정</th><th>${y}년 합계</th><th class="ms">월</th><th class="pv">전년도</th></tr>${tr || `<tr><td colspan="7" class="muted">구성원이 없습니다</td></tr>`}</table>
       <div class="ivsum"><div>목표 미만<b style="color:${under ? "#c03030" : "inherit"}">${under}명</b></div><div>최다<b>${maxC}회</b></div><div>남은 자리<b>${total - filled}</b></div></div></div></div>`;
 }
 

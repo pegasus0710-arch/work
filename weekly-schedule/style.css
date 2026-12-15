@@ -766,3 +766,10 @@ button.ivdate{margin-left:auto;display:inline-flex;align-items:center;justify-co
 button.ivdate.none{color:#8a96ad;font-weight:600;border-style:dashed}
 button.ivdate:hover{border-color:var(--blue)}
 @media (max-width:760px){ button.ivdate{order:3;margin-left:0;width:100%;padding:7px 8px;font-size:14px} }
+@media (max-width:760px){ .ivside th:last-child{display:table-cell} .ivside th.ms,.ivside td.ms{display:none} }
+.ivside td.pv,.ivside th.pv{text-align:center}
+
+/* Windows PC: 맑은 고딕(화면용으로 다듬어진 글꼴)이라 글자 테두리가 선명 · 자간은 기본값 */
+html.win{--font:"Malgun Gothic","맑은 고딕",Pretendard,sans-serif}
+html.win body{letter-spacing:0;-webkit-font-smoothing:auto}
+html.win .ws th,html.win .ws td,html.win .ivside td{letter-spacing:0}
