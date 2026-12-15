@@ -104,6 +104,8 @@ export function noteOf(e, di, mid) {
 const inputTarget = () => S.inputFor || (S.role === "admin" ? null : S.me);
 const canEdit = (mid) => S.inputMode && !S.viewOnly && (S.role === "admin" ? (!S.inputFor || S.inputFor === mid) : (inputTarget() === mid && !S.week.locked));
 
+const canCommon = () => !S.viewOnly && (S.role === "admin" || (!!S.me && !S.week.locked));
+
 /* ───────── 주간 표 ───────── */
 export function buildTable({ list, forExport = false, noteRow = true }) {
   const ds = days();
@@ -113,6 +115,16 @@ export function buildTable({ list, forExport = false, noteRow = true }) {
   h.push(`<tr class="sub"><th colspan="10">${weekLabel(S.monday)}</th></tr>`);
   h.push(`<tr><th rowspan="2" class="c0">파트</th><th rowspan="2" class="c1">담당</th><th class="c2">일자</th>${ds.map((x) => `<th class="${x.cls}">${x.d.getDate()}일</th>`).join("")}</tr>`);
   h.push(`<tr><th class="c2">요일</th>${ds.map((x) => `<th class="${x.cls}" title="${esc(x.hol || x.comp || "")}">${x.wd}${x.hol || x.comp ? `<small>${esc(x.hol || x.comp)}</small>` : ""}</th>`).join("")}</tr></thead><tbody>`);
+
+  // 공통사항(그날 행사·이벤트) · 누구나 눌러서 입력
+  const cm = S.week.common || {};
+  if (!forExport || ds.some((di) => (cm[di.ds] || "").trim())) {
+    const ce = !forExport && canCommon();
+    h.push(`<tr class="cmn"><td class="lb c0 cmnl" colspan="3">📌 공통사항</td>${ds.map((di) => {
+      const v = (cm[di.ds] || "").trim();
+      return `<td class="${di.cls}${v ? "" : " none"}${ce ? ` ed" data-c="${di.ds}` : ""}" title="${esc(v)}">${esc(v) || (ce ? "＋" : "")}</td>`;
+    }).join("")}</tr>`);
+  }
 
   const perPart = {};
   list.forEach((m) => (perPart[m.partId] = (perPart[m.partId] || 0) + 1));
@@ -258,6 +270,9 @@ function renderDay() {
     out.push(`<div class="dl${ed}"><div class="nm"><b>${esc(m.name)}</b><small>${esc(m.partName ?? "")}</small></div>${body}${note ? `<div class="n">📝 ${esc(note)}</div>` : ""}</div>`);
   }
   $("daySum").innerHTML = `<div>근무<b>${work}</b>${half ? `<small>반차 ${half} 포함</small>` : ""}</div><div>휴무·휴가<b>${off}</b></div><div class="red">미입력<b>${empty}</b></div>`;
+  const cv = (S.week.common?.[di.ds] || "").trim();
+  const ce = canCommon() ? ` ed" data-c="${di.ds}` : "";
+  if (cv || ce) out.unshift(`<div class="dcmn${cv ? "" : " none"}${ce}">📌 <b>공통사항</b> ${cv ? esc(cv) : "＋ 눌러서 입력"}</div>`);
   $("dayList").innerHTML = out.join("") || `<p class="muted" style="text-align:center;padding:30px">구성원이 없습니다</p>`;
 }
 
@@ -355,7 +370,7 @@ function readForm() {
   if (WORKLIKE.includes(e.status)) [...$("eSlots").querySelectorAll("input")].forEach((inp) => { if (!inp.disabled) e.slots[+inp.dataset.i] = inp.value.trim(); });
   if (e.status === "am") { e.slots[0] = ""; e.slots[1] = ""; }
   if (e.status === "pm") { e.slots[2] = ""; e.slots[3] = ""; }
-  e.memo = $("eMemo").value.trim();
+  e.memo = $("eMemo").value.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
   e.time = $("eTime").value.trim();
 }
 function pvNote() { readForm(); $("eNotePv").textContent = noteOf(cleanEntry(D.e, D.di), D.di, D.mid) || "—"; }
@@ -381,6 +396,29 @@ function validate(o, di) {
 }
 
 function fullPatch(o) { const p = {}; FIELDS.forEach((f) => (p[f] = o && f in o ? o[f] : DELETE)); return p; }
+
+/* ───────── 공통사항 ───────── */
+let C = null;
+function openCommon(ds) {
+  if (!canCommon()) { toast(S.viewOnly ? "보기 전용입니다" : S.week.locked ? "마감된 주차입니다 · 관리자에게 요청하세요" : "이름을 먼저 선택하세요"); return; }
+  const di = dayInfo(parse(ds));
+  C = { ds, wid: weekId(S.monday) };
+  $("cTitle").textContent = `📌 공통사항 · ${di.d.getMonth() + 1}월 ${di.d.getDate()}일 (${di.wd})`;
+  $("cText").value = S.week.common?.[ds] || "";
+  $("mCommon").hidden = false;
+  setTimeout(() => $("cText").focus(), 50);
+}
+async function saveCommon(clear = false) {
+  if (!C) return;
+  if (!navigator.onLine) { toast("오프라인입니다 · 연결 후 다시 저장하세요"); return; }
+  const v = clear ? "" : $("cText").value.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 120);
+  const who = S.role === "admin" ? "관리자" : (S.members.find((m) => m.id === S.me)?.name ?? "");
+  try {
+    await S.store.set(`weeks/${C.wid}`, { common: { [C.ds]: v || DELETE }, updatedAt: new Date().toISOString(), updatedBy: who });
+    $("mCommon").hidden = true; C = null;
+    toast(v ? "공통사항을 저장했습니다" : "공통사항을 지웠습니다");
+  } catch (e) { console.error(e); toast("저장 실패: " + (e.code || e.message)); }
+}
 
 async function saveEntry(o) {
   const { mid, ds } = D;
@@ -471,6 +509,32 @@ async function openExport() {
   $("mExport").hidden = false;
   await makeImage();
 }
+// 출력용 글꼴: 표에 실제로 쓰인 굵기만 한 번 받아 두고 계속 재사용 (예전엔 매번 9종 전부 새로 받음)
+const fontCache = {};
+async function fontEmbedCSS(stage) {
+  const used = new Set([getComputedStyle(stage).fontWeight]);
+  stage.querySelectorAll("*").forEach((el) => used.add(getComputedStyle(el).fontWeight));
+  const key = [...used].sort().join(",");
+  if (fontCache[key]) return fontCache[key];
+  const jobs = [];
+  for (const sh of document.styleSheets) {
+    let rules; try { rules = sh.cssRules; } catch { continue; }
+    for (const r of rules) {
+      if (!(r instanceof CSSFontFaceRule) || !/pretendard/i.test(r.style.getPropertyValue("font-family"))) continue;
+      const w = r.style.getPropertyValue("font-weight").trim();
+      if (!used.has(w)) continue;
+      const m = r.style.getPropertyValue("src").match(/url\(["']?([^"')]+\.woff2)["']?\)/);
+      if (m) jobs.push({ w, url: new URL(m[1], sh.href || location.href).href });
+    }
+  }
+  if (!jobs.length) return null;
+  const css = await Promise.all(jobs.map(async ({ w, url }) => {
+    if (!fontCache[url]) fontCache[url] = fetch(url).then((r) => r.blob()).then((b) => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(b); }));
+    return `@font-face{font-family:Pretendard;font-weight:${w};font-display:block;src:url(${await fontCache[url]}) format("woff2")}`;
+  }));
+  return (fontCache[key] = css.join(""));
+}
+
 async function makeImage() {
   const list = roster();
   const done = list.filter((m) => memberDone(m.id)).length;
@@ -482,7 +546,8 @@ async function makeImage() {
   xBlob = null;
   if (!window.htmlToImage) { toast("이미지 도구를 불러오는 중입니다. 잠시 후 다시 시도하세요"); return; }
   try {
-    xBlob = await window.htmlToImage.toBlob(stage, { pixelRatio: 2, backgroundColor: "#ffffff", cacheBust: true, width: stage.offsetWidth, height: stage.offsetHeight, style: { position: "static", left: "0", top: "0" } });
+    let fe = null; try { fe = await fontEmbedCSS(stage); } catch (e) { console.warn("font", e); }
+    xBlob = await window.htmlToImage.toBlob(stage, { pixelRatio: 2, backgroundColor: "#ffffff", ...(fe ? { fontEmbedCSS: fe } : {}), width: stage.offsetWidth, height: stage.offsetHeight, style: { position: "static", left: "0", top: "0" } });
     $("xImg").src = URL.createObjectURL(xBlob);
   } catch (e) { console.error(e); toast("이미지 생성 실패: " + e.message); }
 }
@@ -527,7 +592,7 @@ function drawPin() {
   const m = S.members.find((x) => x.id === W.sel);
   $("pinName").textContent = m ? `${m.name} · ${partName(m.partId)}` : "";
   $("whoTitle").textContent = W.step === "enter" ? "PIN 입력" : W.step === "new1" ? "새 PIN 설정" : "새 PIN 한 번 더";
-  $("whoSub").textContent = W.step === "enter" ? "PIN 4자리 (처음이면 0000)" : "앞으로 쓸 PIN 4자리를 입력하세요";
+  $("whoSub").textContent = W.step === "enter" ? "PIN 4자리 (처음이면 관리자에게 받은 임시 PIN)" : "앞으로 쓸 PIN 4자리를 입력하세요";
 }
 async function pinKey(k) {
   if (k === "⌫") W.pin = W.pin.slice(0, -1);
@@ -684,8 +749,10 @@ function bind() {
   $("segView").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; if (b.dataset.v === "month" && S.view !== "month") S.month = null; S.view = b.dataset.v; render(); };
   $("filterChips").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; S.filter = b.dataset.f; S.monthWho = null; render(); };
   $("dayStrip").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; S.dayIdx = +b.dataset.i; renderDay(); };
-  $("weekTableWrap").onclick = (ev) => { const td = ev.target.closest("[data-m]"); if (td) openEdit(td.dataset.m, td.dataset.d); };
-  $("dayList").onclick = (ev) => { const el = ev.target.closest("[data-m]"); if (el) openEdit(el.dataset.m, el.dataset.d); };
+  $("weekTableWrap").onclick = (ev) => { const c = ev.target.closest("[data-c]"); if (c) return openCommon(c.dataset.c); const td = ev.target.closest("[data-m]"); if (td) openEdit(td.dataset.m, td.dataset.d); };
+  $("dayList").onclick = (ev) => { const c = ev.target.closest("[data-c]"); if (c) return openCommon(c.dataset.c); const el = ev.target.closest("[data-m]"); if (el) openEdit(el.dataset.m, el.dataset.d); };
+  $("cSave").onclick = () => saveCommon(false);
+  $("cClear").onclick = () => saveCommon(true);
   $("btnCopyLast").onclick = copyLastWeek;
   $("btnExport").onclick = openExport;
   $("btnAdmin").onclick = () => openAdmin();
@@ -727,7 +794,7 @@ function backStep() {
   const vis = (id) => { const el = document.getElementById(id); return el && !el.hidden; };
   if (vis("calPop")) { $("calPop").hidden = true; return true; }
   if (vis("pinSheet")) { $("pinCancel").click(); return true; }
-  for (const id of ["mEdit", "mExport", "mMore", "mAdmin"]) {
+  for (const id of ["mEdit", "mCommon", "mExport", "mMore", "mAdmin"]) {
     if (vis(id)) { $(id).querySelector("[data-close]").click(); if (vis(id)) { /* 저장 안 한 입력 취소 → 그대로 둠 */ } return true; }
   }
   if (vis("scrMain")) {

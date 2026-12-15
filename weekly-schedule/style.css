@@ -501,3 +501,21 @@ b.neg{color:#b23a3a}
 .offline{position:fixed;left:0;right:0;top:0;z-index:100;background:#b23a3a;color:#fff;text-align:center;font-size:13px;font-weight:700;padding:calc(8px + env(safe-area-inset-top)) 8px 8px}
 .sum small{display:block;font-size:10.5px;color:#8a93a6;margin-top:1px}
 .sum{grid-template-columns:repeat(3,1fr)}
+
+/* 공통사항 줄 */
+.ws tr.cmn td{height:30px;background:#eef4ff;color:#173a7a;font-weight:700;font-size:12.5px;border-bottom:2px solid #b3bfd1}
+.ws tr.cmn td.lb{background:#dbe7f7;color:#173a7a;font-weight:700}
+.ws tr.cmn td.none{color:#a9b4c8;font-weight:500}
+.ws tr.cmn td.sat,.ws tr.cmn td.sun,.ws tr.cmn td.hol{background:#eef4ff}
+.dcmn{background:#eef4ff;color:#173a7a;border-radius:12px;padding:11px 14px;margin-bottom:8px;font-size:14px;border:1px solid #cddbf2}
+.dcmn b{margin-right:6px}
+.dcmn.none{color:#8a96ad;background:#f6f8fc;border-style:dashed}
+.dcmn.ed{cursor:pointer}
+
+/* 특이사항·공통사항 여러 줄 */
+textarea.memo{resize:vertical;min-height:64px;line-height:1.45}
+.ws tr.note td,.ws tr.cmn td{white-space:pre-line;height:auto;min-height:25px;line-height:1.35;padding-top:4px;padding-bottom:4px;word-break:keep-all;overflow-wrap:anywhere;text-overflow:clip}
+.ws tr.note td.lb,.ws tr.cmn td.lb{white-space:nowrap}
+.dl .n,.dcmn{white-space:pre-line}
+.ws tr.cmn td.cmnl{z-index:4}
+#eNotePv{white-space:pre-line}
