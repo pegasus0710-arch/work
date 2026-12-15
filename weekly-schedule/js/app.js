@@ -773,10 +773,11 @@ function bind() {
   $("xSave").onclick = xSave; $("xCopy").onclick = xCopy; $("xShare").onclick = xShare;
 
   // 바깥(어두운 영역) 클릭으로는 닫히지 않음 · ✕ 버튼으로만 닫기
-  const LOCKED = ["mEdit", "mAdmin"];
+  const LOCKED = ["mEdit", "mCommon", "mAdmin"];
   document.querySelectorAll(".modal").forEach((m) => m.addEventListener("click", (ev) => {
     if (ev.target.closest("[data-close]")) {
       if (m.id === "mEdit" && editDirty() && !confirm("저장하지 않은 입력이 있습니다. 닫을까요?")) return;
+      if (m.id === "mCommon" && C && $("cText").value.trim() !== (S.week.common?.[C.ds] || "").trim() && !confirm("저장하지 않은 공통사항이 있습니다. 닫을까요?")) return;
       m.hidden = true; return;
     }
     if (ev.target === m) {
