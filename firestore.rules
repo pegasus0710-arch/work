@@ -30,6 +30,10 @@ service cloud.firestore {
       allow write: if isAdmin();   // 예전 대체휴무 적립 기록 (지금은 사용 안 함 · 읽기만)
     }
 
+    match /apps/weekly/inventory/{year} {
+      allow write: if isTeam();   // 재고조사 반장: 팀원 누구나 수정
+    }
+
     // ── 다음 업무 앱은 여기 아래에 match /apps/<앱이름>/... 를 추가 ──
   }
 }

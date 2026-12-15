@@ -1,6 +1,7 @@
 // 관리자 화면 — 구성원 · 파트 · 휴일 · 대체휴무 · 주차 관리
 import { S, esc, toast, partName, sortMembers, rosterNow, render, loadBase, pinHash } from "./app.js";
 import { DELETE } from "../../shared/store.js";
+import { pruneFutureInv } from "./inventory.js";
 import { WD, parse, weekId, weekLabel } from "./date.js";
 
 // 1회용 임시 PIN: 0000 같은 공용 번호 대신 사람마다 무작위 4자리 (관리자만 한 번 보고 본인에게 전달)
@@ -62,6 +63,7 @@ function members() {
     const v = el.dataset.f === "order" ? Number(el.value) : el.value.trim();
     if (el.dataset.f === "name" && !v) return toast("이름을 비울 수 없어요");
     await S.store.set(`members/${tr.dataset.id}`, { [el.dataset.f]: v });
+    if (el.dataset.f === "status" && v !== "active") await pruneFutureInv(tr.dataset.id); // 재고조사 반장: 이번 달 이후 배정에서 뺌
     toast("저장했습니다"); refresh();
   };
   $("aBody").onclick = async (ev) => {
@@ -77,7 +79,7 @@ function members() {
     if (b.dataset.a === "del") {
       const m = S.members.find((x) => x.id === tr.dataset.id);
       if (!confirm(`${m.name} 님을 삭제할까요?\n(보통은 상태를 '전출·퇴사'로 바꾸는 걸 권장합니다. 지난 주차 기록은 남습니다)`)) return;
-      await S.store.del(`members/${m.id}`); refresh();
+      await S.store.del(`members/${m.id}`); await pruneFutureInv(m.id); refresh();
     }
     if (b.id === "nAdd") {
       const name = $("nName").value.trim(); if (!name) return toast("이름을 입력하세요");

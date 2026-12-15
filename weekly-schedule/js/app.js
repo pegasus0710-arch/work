@@ -6,6 +6,7 @@ import { openAdmin } from "./admin.js";
 import { initCalendar, openCalendar } from "./calendar.js";
 import { renderMonth, bindMonth } from "./month.js";
 import { initInstall } from "./install.js";
+import { openInv, renderInv, bindInv, INV } from "./inventory.js";
 
 /* ───────── 상태 정의 ───────── */
 export const ST = {
@@ -232,10 +233,12 @@ export function render() {
   $("viewWeek").hidden = S.view !== "week";
   $("viewDay").hidden = S.view !== "day";
   $("viewMonth").hidden = S.view !== "month";
-  $("filterChips").hidden = false;
+  $("viewInv").hidden = S.view !== "inv";
+  $("filterChips").hidden = S.view === "inv";
   [...$("segView").children].forEach((x) => x.classList.toggle("on", x.dataset.v === S.view));
   if (S.view === "week") $("weekTableWrap").innerHTML = buildTable({ list: filteredList() });
   else if (S.view === "day") renderDay();
+  else if (S.view === "inv") renderInv();
   else renderMonth();
 }
 
@@ -511,7 +514,7 @@ async function openExport() {
 }
 // 출력용 글꼴: 표에 실제로 쓰인 굵기만 한 번 받아 두고 계속 재사용 (예전엔 매번 9종 전부 새로 받음)
 const fontCache = {};
-async function fontEmbedCSS(stage) {
+export async function fontEmbedCSS(stage) {
   const used = new Set([getComputedStyle(stage).fontWeight]);
   stage.querySelectorAll("*").forEach((el) => used.add(getComputedStyle(el).fontWeight));
   const key = [...used].sort().join(",");
@@ -729,6 +732,7 @@ function bind() {
   });
   $("btnCal").onclick = openCalendar;
   bindMonth();
+  bindInv();
   $("btnInput").onclick = () => { S.inputMode = true; S.inputFor = null; S.view = "week"; render(); window.scrollTo({ top: 0 }); };
   $("inputFor").onchange = (ev) => { S.inputFor = ev.target.value || null; render(); };
   $("mNav").onclick = (ev) => {
@@ -743,10 +747,10 @@ function bind() {
   $("mMore").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-act]"); if (!b) return;
     $("mMore").hidden = true;
-    ({ export: () => $("btnExport").click(), copy: () => $("btnCopyLast").click(), admin: () => $("btnAdmin").click(), user: () => $("btnUser").click() })[b.dataset.act]();
+    ({ inv: () => { S.inputMode = false; S.view = "inv"; render(); openInv(new Date().getFullYear()); window.scrollTo({ top: 0 }); }, export: () => $("btnExport").click(), copy: () => $("btnCopyLast").click(), admin: () => $("btnAdmin").click(), user: () => $("btnUser").click() })[b.dataset.act]();
   });
   $("btnInputDone").onclick = () => { S.inputMode = false; render(); toast("입력 모드를 끝냈습니다"); };
-  $("segView").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; if (b.dataset.v === "month" && S.view !== "month") S.month = null; S.view = b.dataset.v; render(); };
+  $("segView").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; if (b.dataset.v === "month" && S.view !== "month") S.month = null; const toInv = b.dataset.v === "inv" && S.view !== "inv"; S.view = b.dataset.v; render(); if (toInv) openInv(new Date().getFullYear()); };
   $("filterChips").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; S.filter = b.dataset.f; S.monthWho = null; render(); };
   $("dayStrip").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; S.dayIdx = +b.dataset.i; renderDay(); };
   $("weekTableWrap").onclick = (ev) => { const c = ev.target.closest("[data-c]"); if (c) return openCommon(c.dataset.c); const td = ev.target.closest("[data-m]"); if (td) openEdit(td.dataset.m, td.dataset.d); };
@@ -773,12 +777,12 @@ function bind() {
   $("xSave").onclick = xSave; $("xCopy").onclick = xCopy; $("xShare").onclick = xShare;
 
   // 바깥(어두운 영역) 클릭으로는 닫히지 않음 · ✕ 버튼으로만 닫기
-  const LOCKED = ["mEdit", "mCommon", "mAdmin"];
+  const LOCKED = ["mEdit", "mCommon", "mInv", "mAdmin"];
   document.querySelectorAll(".modal").forEach((m) => m.addEventListener("click", (ev) => {
     if (ev.target.closest("[data-close]")) {
       if (m.id === "mEdit" && editDirty() && !confirm("저장하지 않은 입력이 있습니다. 닫을까요?")) return;
       if (m.id === "mCommon" && C && $("cText").value.trim() !== (S.week.common?.[C.ds] || "").trim() && !confirm("저장하지 않은 공통사항이 있습니다. 닫을까요?")) return;
-      m.hidden = true; return;
+      m.hidden = true; if (m.id === "mInv") INV.pick = null; return;
     }
     if (ev.target === m) {
       if (LOCKED.includes(m.id)) { const sh = m.querySelector(".sheet"); sh.classList.remove("nudge"); void sh.offsetWidth; sh.classList.add("nudge"); return; }
@@ -795,7 +799,7 @@ function backStep() {
   const vis = (id) => { const el = document.getElementById(id); return el && !el.hidden; };
   if (vis("calPop")) { $("calPop").hidden = true; return true; }
   if (vis("pinSheet")) { $("pinCancel").click(); return true; }
-  for (const id of ["mEdit", "mCommon", "mExport", "mMore", "mAdmin"]) {
+  for (const id of ["mEdit", "mCommon", "mInv", "mExport", "mMore", "mAdmin"]) {
     if (vis(id)) { $(id).querySelector("[data-close]").click(); if (vis(id)) { /* 저장 안 한 입력 취소 → 그대로 둠 */ } return true; }
   }
   if (vis("scrMain")) {
