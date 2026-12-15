@@ -799,7 +799,7 @@ function backStep() {
   const vis = (id) => { const el = document.getElementById(id); return el && !el.hidden; };
   if (vis("calPop")) { $("calPop").hidden = true; return true; }
   if (vis("pinSheet")) { $("pinCancel").click(); return true; }
-  for (const id of ["mEdit", "mCommon", "mInv", "mExport", "mMore", "mAdmin"]) {
+  for (const id of ["mEdit", "mCommon", "mInv", "mInvDate", "mExport", "mMore", "mAdmin"]) {
     if (vis(id)) { $(id).querySelector("[data-close]").click(); if (vis(id)) { /* 저장 안 한 입력 취소 → 그대로 둠 */ } return true; }
   }
   if (vis("scrMain")) {

@@ -745,3 +745,24 @@ input,select,textarea{font-size:15px;border-radius:10px}
   .ivlg>span{white-space:nowrap}
 }
 table.ws{font-size:14.5px}
+/* 재고조사일: 요일까지 보이는 버튼 + 투명 날짜 입력 */
+label.ivdate{position:relative;margin-left:auto;display:inline-flex;align-items:center;border:1px solid #d4dae4;border-radius:9px;padding:5px 10px;font-size:13.5px;font-weight:700;color:#1d3c78;background:#fff;cursor:pointer;width:auto;max-width:none;white-space:nowrap}
+label.ivdate.none{color:#8a96ad;font-weight:600;border-style:dashed}
+label.ivdate input{position:absolute;inset:0;opacity:0;width:100%;height:100%;padding:0;border:0;cursor:pointer}
+label.ivdate input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.ivdtxt{margin-left:auto;font-size:13.5px!important;font-weight:700;color:#1d3c78!important}
+@media (max-width:760px){ label.ivdate{order:3;margin-left:0;width:100%;justify-content:center;padding:7px 8px;font-size:14px} .ivdtxt{font-size:13px!important} }
+button.ivdate{position:static}
+.ivdh{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:13px;font-weight:700;color:#8a93a6;margin:8px 0 4px}
+.ivdh .sat{color:#1f5fa8}.ivdh .sun{color:#c0394f}
+.ivdg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.ivdg .cd{height:50px;background:#f6f8fb}
+.ivdg .cd .n{font-size:16px;font-weight:700}
+.ivdg .cd.sat .n{color:#1f5fa8}.ivdg .cd.sun .n,.ivdg .cd.hol .n{color:#c0394f}
+.ivdg .cd small{font-size:9.5px;color:#c0394f;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 2px}
+.ivdg .cd:hover{box-shadow:inset 0 0 0 2px var(--blue)}
+.ivdg .cd.on{background:var(--navy)}.ivdg .cd.on .n{color:#f2c94c}.ivdg .cd.on small{color:#fff}
+button.ivdate{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;border:1px solid #d4dae4;border-radius:9px;padding:5px 10px;font-size:13.5px;font-weight:700;color:#1d3c78;background:#fff;white-space:nowrap;max-width:none;width:auto}
+button.ivdate.none{color:#8a96ad;font-weight:600;border-style:dashed}
+button.ivdate:hover{border-color:var(--blue)}
+@media (max-width:760px){ button.ivdate{order:3;margin-left:0;width:100%;padding:7px 8px;font-size:14px} }

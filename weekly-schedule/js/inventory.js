@@ -1,6 +1,6 @@
 // 재고조사 반장 — 연도별 · 월 2명 · 한 달 2명은 다른 파트 · 담당별 연간 합계
 // 지난 달: 배정 당시 이름·파트 그대로 보관 / 이번 달·앞으로: 현재 직원 정보로 표시, 퇴사·삭제되면 빠짐
-import { S, esc, toast, rosterNow, partName, fontEmbedCSS } from "./app.js";
+import { S, esc, toast, rosterNow, partName, fontEmbedCSS, dayInfo } from "./app.js";
 import { DELETE } from "../../shared/store.js";
 
 const $ = (id) => document.getElementById(id);
@@ -29,6 +29,8 @@ function resolve(doc, y, m, k) {
   const cur = S.members.find((x) => x.id === raw.id && (x.status ?? "active") === "active");
   return cur ? { id: cur.id, name: cur.name, partId: cur.partId, partName: partName(cur.partId), store: raw.store || "" } : null;
 }
+const WDK = "일월화수목금토";
+const fmtDay = (d) => { const x = new Date(d + "T00:00:00"); return isNaN(x) ? "" : `${x.getMonth() + 1}/${x.getDate()} (${WDK[x.getDay()]})`; };
 const todayStr = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; };
 // 이미 한 달 = 지난 달이거나 재고조사일이 지난 달
 const doneMonth = (doc, y, m) => { const d = doc?.months?.[m]?.date; return isPastMonth(y, m) || (!!d && d < todayStr()); };
@@ -107,8 +109,10 @@ function body(forExport = false) {
       const st = x.store ? `<em class="ivst">📍 ${esc(x.store)}</em>` : adm ? `<em class="ivst none">📍 매장 미정</em>` : "";
       return `<div class="ivs${adm ? " ed" : ""}" style="--pc:${partColor(x.partId)}"${at}><b>${esc(x.name)}</b><span>${esc(x.partName)}</span>${w}${st}</div>`;
     };
-    const dt = adm ? `<input type="date" class="ivdate" data-date="${m}" value="${esc(date)}" min="${y}-${String(m).padStart(2, "0")}-01" max="${y}-${String(m).padStart(2, "0")}-31">`
-      : `<small>${date ? `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}` : ""}</small>`;
+    const dTxt = date ? fmtDay(date) : "";
+    const dt = adm
+      ? `<button class="ivdate${date ? "" : " none"}" data-dpick="${m}">📅 ${dTxt || "날짜 선택"}</button>`
+      : `<small class="ivdtxt">${dTxt}</small>`;
     const lastEmpty = ks.length > 2 && !p[ks.length - 1];
     const tools = adm ? `<div class="ivtools">${ks.length < MAXN ? `<button data-n="${m}:1">＋ 인원 추가</button>` : ""}${lastEmpty ? `<button data-n="${m}:-1">－ 줄이기</button>` : ""}</div>` : "";
     cards.push(`<div class="ivm${same ? " bad" : ""}${curM && !forExport ? " cur" : ""}${past && !forExport ? " past" : ""}"><div class="ivmh"><b>${m}월</b>${ks.length > 2 ? `<em>${ks.length}명</em>` : ""}${dt}</div>${ks.map(slot).join("")}${tools}</div>`);
@@ -130,7 +134,7 @@ function body(forExport = false) {
   return `${forExport ? "" : tabs()}<div class="ivbar">
     ${forExport ? `<div class="ivyr">${y}년 재고조사 반장</div>` : `<div class="ivyr"><button data-y="-1" ${y <= MIN_YEAR ? "disabled" : ""}>◀</button>${y}년 재고조사 반장<button data-y="1" ${y >= cy + 2 ? "disabled" : ""}>▶</button></div>`}
     <span class="ivprog">배정 <b>${filled}</b> / ${total}</span>
-    <div class="ivrule">${n}명 · ${total}자리 → <b>${goal}</b> · 한 달 기본 2명, <b>서로 다른 파트</b></div>
+    <div class="ivrule">${n}명 · ${total}자리 → <b>${goal}</b> · 한 달 기본 2명, <b>되도록 다른 파트</b></div>
     ${forExport ? "" : `<button class="btn ivx" id="ivExport">⬇ 이미지</button>`}
   </div>
   <div class="ivlg">${parts.map(([id, nm]) => `<span><span class="pd" style="background:${partColor(id)}"></span>${esc(nm)}</span>`).join("")}
@@ -213,16 +217,15 @@ function drawPick() {
   const list = candidates(m);
   INV.cands = new Map(list.map((x) => [x.id, x]));
   const oIds = new Set(others.map((x) => x.id)), oParts = new Set(others.map((x) => x.partId));
-  // 다른 파트 사람이 남아 있으면 같은 파트는 막고, 없으면(4명 이상 등) 경고만
-  const freeExists = list.some((x) => !oIds.has(x.id) && !oParts.has(x.partId));
-  const blocked = (x) => oIds.has(x.id) || (freeExists && oParts.has(x.partId));
-  const ok = list.filter((x) => !blocked(x) && !x.tag);
+  // 같은 파트도 고를 수 있음(경고만) · 같은 달에 같은 사람만 막음
+  const blocked = (x) => oIds.has(x.id);
+  const ok = list.filter((x) => !blocked(x) && !x.tag && !oParts.has(x.partId));
   const minC = Math.min(...ok.map((x) => cnt[x.id]?.months.length || 0));
   const idx = ALLK.indexOf(k) + 1;
   $("ivTitle").textContent = `${y}년 ${m}월 반장 · ${idx}번째 자리`;
   $("ivSub").textContent = others.length
-    ? `이미 지정: ${others.map((x) => `${x.name}(${x.partName})`).join(", ")} · ${freeExists ? "같은 파트는 고를 수 없어요" : "모든 파트가 들어가 있어 같은 파트도 고를 수 있어요"}`
-    : "같은 달 반장은 서로 다른 파트로 정합니다";
+    ? `이미 지정: ${others.map((x) => `${x.name}(${x.partName})`).join(", ")} · 같은 파트도 고를 수 있지만 경고가 표시돼요`
+    : "같은 달 반장은 되도록 다른 파트로 정합니다 (같은 파트도 선택 가능)";
   const btn = (x) => {
     const c = cnt[x.id]?.months.length || 0;
     const dis = blocked(x);
@@ -230,7 +233,7 @@ function drawPick() {
     const on = cur?.id === x.id;
     const samePart = oParts.has(x.partId) && !oIds.has(x.id);
     let note = `${c}회`;
-    if (dis) note = oIds.has(x.id) ? "이미 지정됨" : "같은 파트";
+    if (dis) note = "이미 지정됨";
     else if (samePart) note = `${c}회 · 같은 파트`;
     else if (adj) note = `${c}회 · 연속`;
     else if (c === minC && !x.tag) note = `${c}회 · 추천`;
@@ -266,6 +269,29 @@ function learnPlace(v) {
   if (v && !(S.settings.places || []).includes(v)) S.store.addToArray("settings/main", "places", [v]).catch(() => {});
 }
 
+/* ───────── 재고조사일 고르기: 항상 그 달 달력으로 열림 ───────── */
+function openDatePick(m) {
+  INV.dpick = m;
+  const y = INV.year, cur = INV.doc.months?.[m]?.date || "";
+  $("ivdTitle").textContent = `${y}년 ${m}월 재고조사일`;
+  const first = new Date(y, m - 1, 1), lastD = new Date(y, m, 0).getDate();
+  const lead = (first.getDay() + 6) % 7; // 월요일 시작
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push(`<span></span>`);
+  for (let d = 1; d <= lastD; d++) {
+    const di = dayInfo(new Date(y, m - 1, d));
+    const name = di.hol || di.comp || "";
+    cells.push(`<button class="cd ${di.cls}${di.ds === cur ? " on" : ""}" data-ds="${di.ds}" title="${esc(name)}"><b class="n">${d}</b>${name ? `<small>${esc(name)}</small>` : ""}</button>`);
+  }
+  $("ivdGrid").innerHTML = `<div class="ivdh">${"월화수목금토일".split("").map((w, i) => `<span class="${i === 5 ? "sat" : i === 6 ? "sun" : ""}">${w}</span>`).join("")}</div><div class="ivdg">${cells.join("")}</div>`;
+  $("ivdClear").hidden = !cur;
+  $("mInvDate").hidden = false;
+}
+async function saveDate(v) {
+  const m = INV.dpick; if (!m) return;
+  if (await save({ [m]: { date: v || DELETE } })) { $("mInvDate").hidden = true; INV.dpick = null; toast(v ? `${m}월 재고조사일: ${fmtDay(v)}` : "날짜를 지웠습니다"); }
+}
+
 export function bindInv() {
   $("viewInv").addEventListener("click", (ev) => {
     const tb = ev.target.closest("[data-tab]");
@@ -274,6 +300,8 @@ export function bindInv() {
     const yb = ev.target.closest("[data-y]");
     if (yb) { openInv(INV.year + Number(yb.dataset.y)); return; }
     if (ev.target.closest("#ivExport")) { exportInv(); return; }
+    const db = ev.target.closest("[data-dpick]");
+    if (db && canEdit()) { openDatePick(Number(db.dataset.dpick)); return; }
     const nb = ev.target.closest("[data-n]");
     if (nb && canEdit()) {
       const [m, d] = nb.dataset.n.split(":").map(Number);
@@ -284,10 +312,8 @@ export function bindInv() {
     const s = ev.target.closest("[data-pick]");
     if (s && canEdit()) { const [m, k] = s.dataset.pick.split(":"); openPick(Number(m), k); }
   });
-  $("viewInv").addEventListener("change", async (ev) => {
-    const d = ev.target.closest("[data-date]"); if (!d || !canEdit()) return;
-    if (await save({ [d.dataset.date]: { date: d.value || DELETE } })) toast(d.value ? "날짜를 저장했습니다" : "날짜를 지웠습니다");
-  });
+  $("ivdGrid").addEventListener("click", (ev) => { const b = ev.target.closest("[data-ds]"); if (b) saveDate(b.dataset.ds); });
+  $("ivdClear").onclick = () => saveDate("");
   $("ivList").addEventListener("click", async (ev) => {
     const b = ev.target.closest("button[data-id]"); if (!b || b.disabled || !INV.pick) return;
     const x = INV.cands?.get(b.dataset.id); if (!x) return;
