@@ -799,3 +799,14 @@ html.win .ws th,html.win .ws td,html.win .ivside td{letter-spacing:0}
 .dots i.f{background:#fff;border-color:#fff}
 .dots.ok i,.dots.ok i.f{background:#5fd39a;border-color:#5fd39a}
 .dots.bad i,.dots.bad i.f{background:#ff7b7b;border-color:#ff7b7b}
+/* 재고조사 매장 칸 ✕ */
+.ivin{position:relative;flex:1;display:flex}
+.ivin input{flex:1;padding-right:38px}
+.ivin button{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:28px;height:28px;border-radius:50%;background:#e9edf3;color:#556;font-size:13px;font-weight:800}
+.ivin button:hover{background:#dde3ec;color:#c03030}
+/* 관리: 장소 자동완성 목록 */
+.asub{font-size:15px;margin:22px 0 4px;display:flex;align-items:center;gap:8px}
+.plchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.plc{display:inline-flex;align-items:center;gap:4px;background:#f1f4f9;border-radius:16px;padding:4px 4px 4px 11px;font-size:13.5px}
+.plc button{width:22px;height:22px;border-radius:50%;font-size:11px;color:#778;background:#fff}
+.plc button:hover{color:#c03030}

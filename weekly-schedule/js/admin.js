@@ -132,7 +132,10 @@ function parts() {
     <td><button class="btn sm danger" data-a="del">삭제</button></td></tr>`).join("")}
   </tbody></table>
   <div class="arow"><input id="pName" placeholder="새 파트명"><button class="btn pri" id="pAdd">＋ 파트 추가</button></div>
-  <div class="hint">표와 출력 이미지에 나오는 순서가 이 순서입니다. 사원이 남아 있는 파트는 삭제할 수 없습니다.</div>`;
+  <div class="hint">표와 출력 이미지에 나오는 순서가 이 순서입니다. 사원이 남아 있는 파트는 삭제할 수 없습니다.</div>
+  <h4 class="asub">📍 장소 자동완성 목록 <span class="muted">${(S.settings.places || []).length}개</span></h4>
+  <div class="hint" style="margin-top:0">일정을 입력할 때 추천으로 뜨는 장소입니다. 잘못 입력돼 쌓인 장소는 ✕로 지우세요. (이미 입력된 일정은 그대로)</div>
+  <div class="plchips">${(S.settings.places || []).map((p) => `<span class="plc">${esc(p)}<button data-pl="${esc(p)}" title="목록에서 지우기">✕</button></span>`).join("") || `<span class="muted">비어 있습니다</span>`}</div>`;
   $("aBody").onchange = async (ev) => {
     const tr = ev.target.closest("tr[data-id]"); if (!tr) return;
     const v = ev.target.value.trim(); if (!v) return;
@@ -140,6 +143,12 @@ function parts() {
   };
   $("aBody").onclick = async (ev) => {
     const b = ev.target.closest("button"); if (!b) return;
+    if (b.dataset.pl != null) {
+      const v = b.dataset.pl;
+      await S.store.set("settings/main", { places: (S.settings.places || []).filter((x) => x !== v) });
+      S.settings.places = (S.settings.places || []).filter((x) => x !== v);
+      toast(`"${v}" 을(를) 목록에서 지웠습니다`); return refresh();
+    }
     const tr = b.closest("tr[data-id]");
     if (b.id === "pAdd") {
       const name = $("pName").value.trim(); if (!name) return;

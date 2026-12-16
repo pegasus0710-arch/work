@@ -192,7 +192,12 @@ export function renderInv() {
 function openPick(m, k) {
   INV.pick = { m, k };
   $("ivStoreIn").value = resolve(INV.doc, INV.year, m, k)?.store || "";
-  $("ivPlaces").innerHTML = (S.settings.places || []).map((p) => `<option value="${esc(p)}">`).join("");
+  // 추천: 재고조사 기록에 실제로 남아 있는 매장 + "○○점" 장소 (오타는 고치면 추천에서도 사라짐)
+  const used = new Set();
+  for (const d of [INV.doc, INV.prev]) for (const v of Object.values(d?.months || {})) for (const kk of ALLK) if (v?.[kk]?.store) used.add(v[kk].store);
+  (S.settings.places || []).filter((p) => /점$/.test(p)).forEach((p) => used.add(p));
+  $("ivPlaces").innerHTML = [...used].sort((a, b) => a.localeCompare(b, "ko")).map((p) => `<option value="${esc(p)}">`).join("");
+  $("ivStoreX").hidden = !$("ivStoreIn").value;
   drawPick();
   $("mInv").hidden = false;
 }
@@ -265,10 +270,6 @@ async function exportInv() {
   finally { st.innerHTML = ""; }
 }
 
-function learnPlace(v) {
-  if (v && !(S.settings.places || []).includes(v)) S.store.addToArray("settings/main", "places", [v]).catch(() => {});
-}
-
 /* ───────── 재고조사일 고르기: 항상 그 달 달력으로 열림 ───────── */
 function openDatePick(m) {
   INV.dpick = m;
@@ -332,7 +333,7 @@ export function bindInv() {
     if (others.some((o) => o.id === x.id)) return toast("이미 이 달에 지정된 사람입니다");
     const store = $("ivStoreIn").value.trim();
     if (await save({ [m]: { [k]: { id: x.id, name: x.name, partId: x.partId, partName: x.partName, store: store || DELETE } } })) {
-      $("mInv").hidden = true; INV.pick = null; toast(`${m}월 반장: ${x.name}${store ? ` · ${store}` : ""}`); learnPlace(store);
+      $("mInv").hidden = true; INV.pick = null; toast(`${m}월 반장: ${x.name}${store ? ` · ${store}` : ""}`);
     }
   }
   $("ivStoreSave").onclick = async () => {
@@ -340,8 +341,17 @@ export function bindInv() {
     const { m, k } = INV.pick;
     if (!resolve(INV.doc, INV.year, m, k)) return toast("담당을 먼저 고르세요");
     const store = $("ivStoreIn").value.trim();
-    if (await save({ [m]: { [k]: { store: store || DELETE } } })) { $("mInv").hidden = true; INV.pick = null; toast(store ? `매장 저장: ${store}` : "매장을 지웠습니다"); learnPlace(store); }
+    if (await save({ [m]: { [k]: { store: store || DELETE } } })) { $("mInv").hidden = true; INV.pick = null; toast(store ? `매장 저장: ${store}` : "매장을 지웠습니다"); }
   };
+  // ✕: 입력칸 비우기 + 이미 저장된 매장이 있으면 바로 지움
+  $("ivStoreX").onclick = async () => {
+    $("ivStoreIn").value = ""; $("ivStoreX").hidden = true; $("ivStoreIn").focus();
+    if (!INV.pick) return;
+    const { m, k } = INV.pick;
+    const cur = resolve(INV.doc, INV.year, m, k);
+    if (cur?.store && await save({ [m]: { [k]: { store: DELETE } } })) toast("매장을 지웠습니다");
+  };
+  $("ivStoreIn").addEventListener("input", () => { $("ivStoreX").hidden = !$("ivStoreIn").value; });
   $("ivClear").onclick = async () => {
     if (!INV.pick) return;
     const { m, k } = INV.pick;
