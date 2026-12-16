@@ -623,47 +623,69 @@ function drawPin() {
   $("whoTitle").textContent = W.step === "enter" ? "PIN 입력" : W.step === "new1" ? "새 PIN 설정" : "새 PIN 한 번 더";
   $("whoSub").textContent = W.step === "enter" ? "PIN 4자리 (처음이면 관리자에게 받은 임시 PIN)" : "앞으로 쓸 PIN 4자리를 입력하세요";
 }
+// PIN 점 상태: 채워질 때 톡 · 확인 중 깜빡 · 맞으면 초록 · 틀리면 빨강 흔들림
+function pinFx(state) {
+  const el = $("pinDots");
+  el.classList.remove("busy", "ok", "bad");
+  if (state) { void el.offsetWidth; el.classList.add(state); }
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function pinFail(msg) {
+  W.pin = "4444"; drawPin(); pinFx("bad"); $("pinErr").textContent = msg;
+  await sleep(450); W.pin = ""; pinFx(null); drawPin();
+}
 async function pinKey(k) {
+  if (W.busy) return;
   if (k === "⌫") W.pin = W.pin.slice(0, -1);
-  else if (k && W.pin.length < 4) W.pin += k;
+  else if (k && W.pin.length < 4) { W.pin += k; $("pinErr").textContent = ""; }
   drawPin();
   if (W.pin.length < 4) return;
   const m = S.members.find((x) => x.id === W.sel);
   if (!m) { $("pinErr").textContent = "이름을 먼저 고르세요"; W.pin = ""; return drawPin(); }
-  const pin = W.pin; W.pin = "";
-  try {
+  const pin = W.pin;
+  W.busy = true; pinFx("busy"); $("pinErr").textContent = "";
+  try { await pinStep(m, pin); }
+  catch (e) { console.error(e); W.pin = ""; pinFx(null); drawPin(); $("pinErr").textContent = "오류: " + (e.code || e.message); }
+  finally { W.busy = false; }
+}
+async function pinStep(m, pin) {
+  W.pin = "";
+  {
     if (W.step === "enter") {
       const wait = Math.ceil(((m.lockUntil || 0) - Date.now()) / 60000);
-      if (wait > 0) { $("pinErr").textContent = `여러 번 틀려서 ${wait}분 뒤 다시 시도할 수 있어요 · 급하면 관리자에게 PIN 재발급 요청`; return drawPin(); }
+      if (wait > 0) return pinFail(`여러 번 틀려서 ${wait}분 뒤 다시 시도할 수 있어요 · 급하면 관리자에게 PIN 재발급 요청`);
       const ok = m.pinHash ? (await pinHash(m.id, pin)) === m.pinHash : pin === "0000";
       if (!ok) {
         const fc = (m.failCount || 0) + 1;
         if (fc >= 5) {
           m.failCount = 0; m.lockUntil = Date.now() + 5 * 60000;
-          await S.store.set(`members/${m.id}`, { failCount: 0, lockUntil: m.lockUntil });
-          $("pinErr").textContent = "5번 틀려서 5분 동안 잠겼습니다"; return drawPin();
+          S.store.set(`members/${m.id}`, { failCount: 0, lockUntil: m.lockUntil }).catch(console.error); // 저장은 뒤에서
+          return pinFail("5번 틀려서 5분 동안 잠겼습니다");
         }
         m.failCount = fc;
-        await S.store.set(`members/${m.id}`, { failCount: fc });
-        $("pinErr").textContent = `PIN이 틀렸습니다 (${fc}/5)`; return drawPin();
+        S.store.set(`members/${m.id}`, { failCount: fc }).catch(console.error);
+        return pinFail(`PIN이 틀렸습니다 (${fc}/5)`);
       }
-      if (!m.pinHash || m.pinTemp) { W.step = "new1"; $("pinErr").textContent = "관리자가 준 임시 PIN입니다 · 본인만 아는 새 PIN을 정해주세요"; return drawPin(); }
-      if (m.failCount) await S.store.set(`members/${m.id}`, { failCount: 0 });
+      if (!m.pinHash || m.pinTemp) { pinFx("ok"); await sleep(250); pinFx(null); W.step = "new1"; drawPin(); $("pinErr").textContent = "관리자가 준 임시 PIN입니다 · 본인만 아는 새 PIN을 정해주세요"; return; }
+      if (m.failCount) S.store.set(`members/${m.id}`, { failCount: 0 }).catch(console.error);
+      W.pin = "4444"; drawPin(); pinFx("ok"); await sleep(260);
+      W.pin = ""; pinFx(null);
       return enterAs(m.id);
     }
     if (W.step === "new1") {
-      if (pin === "0000") { $("pinErr").textContent = "0000 말고 다른 번호로 정해주세요"; return drawPin(); }
-      W.first = pin; W.step = "new2"; $("pinErr").textContent = ""; return drawPin();
+      if (pin === "0000") return pinFail("0000 말고 다른 번호로 정해주세요");
+      pinFx(null); W.first = pin; W.step = "new2"; $("pinErr").textContent = ""; return drawPin();
     }
     if (W.step === "new2") {
-      if (pin !== W.first) { W.step = "new1"; $("pinErr").textContent = "두 번 입력이 달라요 · 다시 정해주세요"; return drawPin(); }
+      if (pin !== W.first) { W.step = "new1"; return pinFail("두 번 입력이 달라요 · 다시 정해주세요"); }
       const h = await pinHash(m.id, pin);
       await S.store.set(`members/${m.id}`, { pinHash: h, pinTemp: false, failCount: 0 });
       Object.assign(m, { pinHash: h, pinTemp: false, failCount: 0 });
+      W.pin = "4444"; drawPin(); pinFx("ok"); await sleep(260); W.pin = ""; pinFx(null);
       toast("PIN을 설정했습니다");
       return enterAs(m.id);
     }
-  } catch (e) { console.error(e); $("pinErr").textContent = "오류: " + (e.code || e.message); drawPin(); }
+  }
 }
 function enterAs(mid, viewOnly = false) {
   S.me = mid; S.viewOnly = viewOnly;
@@ -676,10 +698,12 @@ function enterAs(mid, viewOnly = false) {
 
 async function afterAuth(role) {
   S.role = role;
-  if (!role) { stopLive(); show("scrLogin"); return; }
+  if (!role) { stopLive(); clearBusy(); show("scrLogin"); return; }
+  document.querySelectorAll("#scrLogin button.busy").forEach((b) => busyBtn(b, true, "명단 불러오는 중…"));
   try { await loadBase(); } catch (e) { console.error(e); show("scrLogin"); $("loginErr").textContent = /permission/.test(e.code || "") ? "로그인은 됐지만 데이터 권한이 없습니다 · Firestore 규칙 게시를 확인하세요" : "데이터를 불러오지 못했습니다: " + (e.code || e.message); S.store.signOut(); return; }
   if (S.store.demo) await seedDemo();
   startLive();
+  clearBusy();
   if (role === "admin") { S.me = null; S.viewOnly = false; show("scrMain"); goWeek(S.monday); return; }
   const me = ssGet("weekly:me");
   if (ssGet("weekly:view")) return enterAs(null, true);
@@ -716,19 +740,31 @@ const authMsg = (e) => {
   if (/unauthorized-domain|api-key|referer/.test(c)) return "Firebase 승인된 도메인/키 설정 문제 (" + c + ")";
   return "로그인 실패 (" + c + ")";
 };
+// 버튼 로딩 표시 (로그인 확인·데이터 불러오는 동안)
+function busyBtn(b, on, label = "확인 중…") {
+  if (!b) return;
+  if (on) { if (!b.dataset.t) b.dataset.t = b.textContent; b.disabled = true; b.classList.add("busy"); b.innerHTML = `<span class="spin"></span>${label}`; }
+  else { b.disabled = false; b.classList.remove("busy"); if (b.dataset.t) b.textContent = b.dataset.t; }
+}
+function clearBusy() { document.querySelectorAll("#scrLogin button.busy").forEach((b) => busyBtn(b, false)); }
+
 /* ───────── 이벤트 연결 ───────── */
 function bind() {
   $("fTeam").onsubmit = async (ev) => {
     ev.preventDefault(); $("loginErr").textContent = "";
+    if (!S.store) { $("loginErr").textContent = "서버 연결 준비 중입니다 · 잠시 후 다시 눌러 주세요"; return; }
+    busyBtn($("fTeam").querySelector("button"), true);
     try { await S.store.signInTeam($("teamPw").value, $("remember").checked); $("teamPw").value = ""; if (S.store.demo) ssSet("weekly:me", null); }
-    catch (e) { console.error(e); $("loginErr").textContent = "팀 " + authMsg(e); }
+    catch (e) { console.error(e); $("loginErr").textContent = "팀 " + authMsg(e); busyBtn($("fTeam").querySelector("button"), false); }
   };
   $("fAdmin").onsubmit = async (ev) => {
     ev.preventDefault(); $("loginErr").textContent = "";
     const email = $("admEmail").value.trim();
     if (!S.store.demo && email.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) { $("loginErr").textContent = "관리자 계정이 아닙니다 · 팀 비밀번호는 위 칸에 입력하세요"; return; }
+    const ab = $("fAdmin").querySelector("button:not([type=button])");
+    busyBtn(ab, true);
     try { await S.store.signInAdmin(email, $("admPw").value, $("remember").checked); $("admPw").value = ""; }
-    catch (e) { console.error(e); $("loginErr").textContent = "관리자 " + authMsg(e); }
+    catch (e) { console.error(e); $("loginErr").textContent = "관리자 " + authMsg(e); busyBtn(ab, false); }
   };
   $("btnAdmReset").onclick = async () => {
     try { await S.store.resetAdminPassword($("admEmail").value.trim()); toast("재설정 메일을 보냈습니다"); } catch (e) { toast("실패: " + (e.code || e.message)); }
@@ -736,9 +772,19 @@ function bind() {
   $("whoList").onclick = (ev) => { const b = ev.target.closest("button[data-id]"); if (!b) return; W.sel = b.dataset.id; W.pin = ""; W.step = "enter"; $("pinErr").textContent = ""; [...$("whoList").querySelectorAll("button")].forEach((x) => x.classList.toggle("on", x === b)); drawPin(); $("pinSheet").hidden = false; };
   const closePin = () => { $("pinSheet").hidden = true; W.sel = null; W.pin = ""; W.step = "enter"; $("pinErr").textContent = ""; [...$("whoList").querySelectorAll("button")].forEach((x) => x.classList.remove("on")); };
   $("pinCancel").onclick = closePin;
+  // PC: 키보드 숫자·백스페이스로 PIN 입력
+  document.addEventListener("keydown", (ev) => {
+    if ($("pinSheet").hidden || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    let k = null;
+    if (/^[0-9]$/.test(ev.key)) k = ev.key; else if (ev.key === "Backspace") k = "⌫";
+    if (!k) return;
+    ev.preventDefault();
+    const b = $("pinPad").querySelector(`button[data-k="${k}"]`);
+    if (b) { b.classList.add("hit"); setTimeout(() => b.classList.remove("hit"), 140); }
+    pinKey(k);
+  });
   $("pinSheet").onclick = (ev) => { if (ev.target === $("pinSheet")) closePin(); };
   $("pinPad").onclick = (ev) => { const b = ev.target.closest("button[data-k]"); if (b) pinKey(b.dataset.k); };
-  document.addEventListener("keydown", (ev) => { if (!$("scrWho").hidden && !$("pinSheet").hidden && /^[0-9]$|^Backspace$/.test(ev.key)) pinKey(ev.key === "Backspace" ? "⌫" : ev.key); });
   $("btnViewOnly").onclick = () => enterAs(null, true);
   const logout = async () => { ssSet("weekly:me", null); ssSet("weekly:view", null); S.unwatch?.(); await S.store.signOut(); };
   $("btnLogout1").onclick = logout;
@@ -850,9 +896,10 @@ armBack();
   initInstall();
   const net = () => ($("offlineBar").hidden = navigator.onLine);
   window.addEventListener("online", net); window.addEventListener("offline", net); net();
+  const holP = loadHolidays("..").catch(() => ({})); // 서버 연결과 동시에 받기
   try { S.store = await createStore("weekly"); }
   catch (e) { console.error(e); show("scrLogin"); $("loginErr").textContent = "서버에 연결하지 못했습니다 · 인터넷 연결을 확인한 뒤 새로고침하세요"; return; }
-  S.holidays = await loadHolidays("..");
+  S.holidays = await holP;
   $("demoNote").hidden = !S.store.demo;
   if (!S.store.demo) $("admEmail").value = ADMIN_EMAIL;
   $("demoBadge").hidden = !S.store.demo;

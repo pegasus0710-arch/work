@@ -775,3 +775,27 @@ html.win body{letter-spacing:0;-webkit-font-smoothing:auto}
 html.win .ws th,html.win .ws td,html.win .ivside td{letter-spacing:0}
 /* 등록 전 · 빠진 뒤 날짜 */
 .ws td.na{color:#c3cad6;background:#f7f8fa;font-weight:400}
+
+/* ───────── 로그인 · PIN 반응 ───────── */
+.btn.busy{opacity:.85;cursor:progress;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.spin{width:16px;height:16px;border-radius:50%;border:2.5px solid currentColor;border-right-color:transparent;display:inline-block;animation:spin .7s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.pad button{transition:transform .08s ease,background .12s ease;-webkit-tap-highlight-color:transparent;user-select:none;cursor:pointer}
+.pad button:hover{background:rgba(255,255,255,.17)}
+.pad button:active,.pad button.hit{transform:scale(.9);background:rgba(255,255,255,.32)}
+.dots i{transition:background .12s ease,border-color .12s ease}
+.dots i.f{animation:dotpop .18s ease}
+@keyframes dotpop{0%{transform:scale(.5)}60%{transform:scale(1.25)}100%{transform:scale(1)}}
+.dots.busy i{animation:dotwait .8s ease-in-out infinite}
+.dots.busy i:nth-child(2){animation-delay:.12s}.dots.busy i:nth-child(3){animation-delay:.24s}.dots.busy i:nth-child(4){animation-delay:.36s}
+@keyframes dotwait{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.8)}}
+.dots.ok i{background:#5fd39a;border-color:#5fd39a;animation:none}
+.dots.bad{animation:shake .4s ease}
+.dots.bad i{background:#ff7b7b;border-color:#ff7b7b;animation:none}
+@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-10px)}40%{transform:translateX(9px)}60%{transform:translateX(-6px)}80%{transform:translateX(4px)}}
+.pinbox .err{min-height:20px}
+.dots{gap:18px;margin:6px 0 8px}
+.dots i{width:17px;height:17px;border:2px solid rgba(255,255,255,.4);background:transparent}
+.dots i.f{background:#fff;border-color:#fff}
+.dots.ok i,.dots.ok i.f{background:#5fd39a;border-color:#5fd39a}
+.dots.bad i,.dots.bad i.f{background:#ff7b7b;border-color:#ff7b7b}
