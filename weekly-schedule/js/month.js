@@ -1,5 +1,5 @@
 // 월간 보기 — 전체: 날짜별 근무/휴무 인원 수 · 개인: 근무/휴무 상태만
-import { S, esc, dayInfo, rosterNow, partName, sortMembers, goToDay, render } from "./app.js";
+import { S, esc, dayInfo, rosterNow, partName, sortMembers, goToDay, render, rosterOf, activeOn } from "./app.js";
 import { WD, fmt, addDays, mondayOf, weekId, isoWeek } from "./date.js";
 
 const $ = (id) => document.getElementById(id);
@@ -34,8 +34,8 @@ function monthOf() {
 }
 
 // 대상 사원 목록 (그 주 명단 기준)
-function people(wk) {
-  const list = wk.roster?.length ? wk.roster : rosterNow();
+function people(wk, mon) {
+  const list = rosterOf(wk, mon);
   if (S.monthWho && S.monthWho !== "all") return list.filter((m) => m.id === S.monthWho);
   if (S.filter === "mine") return list.filter((m) => m.id === S.me);
   if (S.filter.startsWith("part:")) return list.filter((m) => m.partId === S.filter.slice(5));
@@ -77,7 +77,7 @@ export async function renderMonth() {
   mondays.forEach((mon, wi) => {
     const wk = weeks[wi];
     const started = !!wk.days; // 그 주에 입력이 시작됐는지
-    const ppl = people(wk);
+    const ppl = people(wk, mon);
     h.push(`<div class="mrow"><span class="mwk">W${isoWeek(mon).week}</span>`);
     for (let i = 0; i < 7; i++) {
       const d = addDays(mon, i), di = dayInfo(d), ds = di.ds;
@@ -86,7 +86,7 @@ export async function renderMonth() {
       let body = "";
       if (personal) {
         const p = ppl.find((x) => x.id === whoId);
-        if (p) {
+        if (p && activeOn(p.id, ds)) {
           const e = wk.days?.[p.id]?.[ds];
           if (e) {
             const [lb, c] = LABEL[e.status] || ["?", "o"];
@@ -98,6 +98,7 @@ export async function renderMonth() {
         let w = 0, o = 0, n = 0;
         const lines = []; // PC용: 직원별 한 줄
         for (const p of ppl) {
+          if (!activeOn(p.id, ds)) continue; // 등록 전 · 빠진 후는 세지 않음
           const e = wk.days?.[p.id]?.[ds];
           const k = classify(e, di);
           if (k === "work") w++; else if (k === "off" || k === "rest") o++; else n++;

@@ -773,3 +773,5 @@ button.ivdate:hover{border-color:var(--blue)}
 html.win{--font:"Malgun Gothic","맑은 고딕",Pretendard,sans-serif}
 html.win body{letter-spacing:0;-webkit-font-smoothing:auto}
 html.win .ws th,html.win .ws td,html.win .ivside td{letter-spacing:0}
+/* 등록 전 · 빠진 뒤 날짜 */
+.ws td.na{color:#c3cad6;background:#f7f8fa;font-weight:400}

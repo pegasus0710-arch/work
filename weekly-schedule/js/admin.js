@@ -2,7 +2,8 @@
 import { S, esc, toast, partName, sortMembers, rosterNow, render, loadBase, pinHash } from "./app.js";
 import { DELETE } from "../../shared/store.js";
 import { pruneFutureInv } from "./inventory.js";
-import { WD, parse, weekId, weekLabel } from "./date.js";
+import { WD, parse, weekId, weekLabel, fmt } from "./date.js";
+const today = () => fmt(new Date());
 
 // 1회용 임시 PIN: 0000 같은 공용 번호 대신 사람마다 무작위 4자리 (관리자만 한 번 보고 본인에게 전달)
 async function issuePin(id) {
@@ -62,7 +63,14 @@ function members() {
     if (!el || !tr) return;
     const v = el.dataset.f === "order" ? Number(el.value) : el.value.trim();
     if (el.dataset.f === "name" && !v) return toast("이름을 비울 수 없어요");
-    await S.store.set(`members/${tr.dataset.id}`, { [el.dataset.f]: v });
+    const patch = { [el.dataset.f]: v };
+    // 상태가 바뀌면 빠진 날 기록 → 그날부터 주간 일정에 안 보임 (복귀하면 기록 지움)
+    if (el.dataset.f === "status") {
+      const cur = S.members.find((m) => m.id === tr.dataset.id);
+      if (v !== "active" && (cur?.status ?? "active") === "active") patch.leftAt = today();
+      if (v === "active") patch.leftAt = DELETE;
+    }
+    await S.store.set(`members/${tr.dataset.id}`, patch);
     if (el.dataset.f === "status" && v !== "active") await pruneFutureInv(tr.dataset.id); // 재고조사 반장: 이번 달 이후 배정에서 뺌
     toast("저장했습니다"); refresh();
   };
@@ -79,6 +87,9 @@ function members() {
     if (b.dataset.a === "del") {
       const m = S.members.find((x) => x.id === tr.dataset.id);
       if (!confirm(`${m.name} 님을 삭제할까요?\n(보통은 상태를 '전출·퇴사'로 바꾸는 걸 권장합니다. 지난 주차 기록은 남습니다)`)) return;
+      // 삭제해도 지난 일정은 남도록 이름·파트·빠진 날을 남겨 둠
+      const leftAt = (m.status ?? "active") === "active" ? today() : m.leftAt || today();
+      await S.store.set("settings/main", { left: { [m.id]: { name: m.name, partId: m.partId, leftAt } } });
       await S.store.del(`members/${m.id}`); await pruneFutureInv(m.id); refresh();
     }
     if (b.id === "nAdd") {
@@ -88,7 +99,7 @@ function members() {
       const order = Math.max(0, ...S.members.filter((m) => m.partId === partId).map((m) => m.order || 0)) + 1;
       const id = S.store.newId();
       const { pin, data } = await issuePin(id);
-      await S.store.set(`members/${id}`, { name, partId, order, status: "active", ...data });
+      await S.store.set(`members/${id}`, { name, partId, order, status: "active", joinedAt: today(), ...data });
       showPins([[name, pin]]); refresh();
     }
     if (b.id === "bulkAdd") {
@@ -103,7 +114,7 @@ function members() {
         cnt[pid] = (cnt[pid] ?? Math.max(0, ...S.members.filter((m) => m.partId === pid).map((m) => m.order || 0))) + 1;
         const id = S.store.newId();
         const { pin, data } = await issuePin(id);
-        await S.store.set(`members/${id}`, { name, partId: pid, order: cnt[pid], status: "active", ...data });
+        await S.store.set(`members/${id}`, { name, partId: pid, order: cnt[pid], status: "active", joinedAt: today(), ...data });
         pins.push([name, pin]);
       }
       showPins(pins); refresh();

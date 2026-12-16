@@ -51,15 +51,38 @@ export function rosterNow() {
   return sortMembers(S.members.filter((m) => (m.status ?? "active") === "active"))
     .map((m) => ({ id: m.id, name: m.name, partId: m.partId, partName: partName(m.partId) }));
 }
-// 지난 주차: 그 주에 고정된 명단 그대로 · 이번 주와 미래 주차: 현재 명단 + 그 주에 입력이 있는 사람
-function roster(wk = S.week, monday = S.monday) {
+// 재직 기간: 등록일(joinedAt)부터 빠진 날(leftAt) 전날까지 · 기록이 없으면 항상 (기존 직원)
+export function spanOf(mid) {
+  const m = S.members.find((x) => x.id === mid);
+  const from = m?.joinedAt || null;
+  const to = m ? ((m.status ?? "active") !== "active" ? m.leftAt || null : null) : S.settings.left?.[mid]?.leftAt || null;
+  return { from, to };
+}
+export function activeOn(mid, ds) { const { from, to } = spanOf(mid); return (!from || ds >= from) && (!to || ds < to); }
+
+// 그 주 명단: 그 주에 재직한 날이 하루라도 있는 사람
+//  지난 주차 = 그 주에 고정된 명단 / 이번 주·미래 = 현재 명단 + (그 주 중간에 빠졌고 빠지기 전 입력이 있는 사람)
+export function rosterOf(wk = S.week, monday = S.monday) {
+  const mon = fmt(monday), sun = fmt(addDays(monday, 6));
+  const overlaps = (id) => { const { from, to } = spanOf(id); return (!from || from <= sun) && (!to || to > mon); };
   const frozen = wk.roster || [];
-  if (frozen.length && monday < mondayOf(new Date())) return frozen;
-  const now = rosterNow();
+  if (frozen.length && monday < mondayOf(new Date())) return frozen.filter((m) => overlaps(m.id));
+  const now = rosterNow().filter((m) => overlaps(m.id));
   const ids = new Set(now.map((m) => m.id));
-  const extra = frozen.filter((m) => !ids.has(m.id) && Object.keys(wk.days?.[m.id] || {}).length);
+  const cand = [
+    ...frozen,
+    ...S.members.filter((x) => (x.status ?? "active") !== "active").map((x) => ({ id: x.id, name: x.name, partId: x.partId, partName: partName(x.partId) })),
+    ...Object.entries(S.settings.left || {}).map(([id, v]) => ({ id, name: v.name, partId: v.partId, partName: partName(v.partId) })),
+  ];
+  const extra = [];
+  for (const m of cand) {
+    if (ids.has(m.id) || !overlaps(m.id)) continue;
+    const d = wk.days?.[m.id] || {};
+    if (Object.keys(d).some((ds) => d[ds] && activeOn(m.id, ds))) { extra.push(m); ids.add(m.id); }
+  }
   return extra.length ? sortMembers([...now, ...extra]) : now;
 }
+const roster = rosterOf;
 
 export function dayInfo(d) {
   const ds = fmt(d), w = d.getDay();
@@ -73,7 +96,8 @@ const days = () => weekDays(S.monday).map(dayInfo);
 
 const fmtAmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
-function entryOf(mid, ds) { return S.week.days?.[mid]?.[ds] ?? null; }
+// 재직 기간 밖의 날짜는 입력이 있어도 보이지 않음(지우지는 않음)
+function entryOf(mid, ds) { const e = S.week.days?.[mid]?.[ds] ?? null; return e && activeOn(mid, ds) ? e : null; }
 
 function isComplete(e, di) {
   if (!e) return di.rest;
@@ -138,6 +162,7 @@ export function buildTable({ list, forExport = false, noteRow = true }) {
     // 각 날짜 → 4칸 계산
     const grid = [[], [], [], []];
     ds.forEach((di) => {
+      if (!activeOn(m.id, di.ds)) { grid[0].push(`<td class="na ${di.cls}" rowspan="4">—</td>`); return; } // 등록 전 · 빠진 후
       const e = entryOf(m.id, di.ds);
       const at = ed ? ` data-m="${esc(m.id)}" data-d="${di.ds}"` : "";
       const edc = ed ? " ed" : "";
@@ -166,7 +191,7 @@ export function buildTable({ list, forExport = false, noteRow = true }) {
     }
     if (noteRow) {
       h.push(`<tr class="note"><td class="lb c2">특이사항</td>${ds.map((di) => {
-        const ed2 = !forExport && canEdit(m.id) ? ` ed" data-m="${esc(m.id)}" data-d="${di.ds}` : "";
+        const ed2 = !forExport && canEdit(m.id) && activeOn(m.id, di.ds) ? ` ed" data-m="${esc(m.id)}" data-d="${di.ds}` : "";
         return `<td class="${di.cls}${ed2}" title="${esc(noteOf(entryOf(m.id, di.ds), di, m.id))}">${esc(noteOf(entryOf(m.id, di.ds), di, m.id))}</td>`;
       }).join("")}</tr>`);
     }
@@ -184,7 +209,7 @@ function filteredList() {
   return all;
 }
 
-function memberDone(mid) { return days().every((di) => isComplete(entryOf(mid, di.ds), di)); }
+function memberDone(mid) { return days().every((di) => !activeOn(mid, di.ds) || isComplete(entryOf(mid, di.ds), di)); }
 
 /* ───────── 화면 그리기 ───────── */
 export function render() {
@@ -250,7 +275,7 @@ function renderDay() {
   let work = 0, off = 0, half = 0, empty = 0;
   let lastPart = null;
   const out = [];
-  for (const m of list) {
+  for (const m of list.filter((x) => activeOn(x.id, di.ds))) {
     if (m.partId !== lastPart) { out.push(`<div class="ptitle">${esc(m.partName ?? partName(m.partId))}</div>`); lastPart = m.partId; }
     const e = entryOf(m.id, di.ds);
     const comp = isComplete(e, di);
@@ -325,6 +350,7 @@ async function getWeekDoc(monday, fresh = false) {
 let D = null; // 편집 중 초안
 
 function openEdit(mid, ds) {
+  if (!activeOn(mid, ds)) { toast("등록 전이거나 빠진 뒤의 날짜입니다"); return; }
   if (!canEdit(mid)) { toast(S.viewOnly ? "보기 전용입니다" : S.week.locked ? "마감된 주차입니다 · 관리자에게 요청하세요" : "본인 일정만 편집할 수 있어요"); return; }
   const di = dayInfo(parse(ds));
   const m = roster().find((x) => x.id === mid) || S.members.find((x) => x.id === mid);
@@ -485,7 +511,7 @@ async function copyLastWeek() {
   let n = 0;
   for (const mid of targets) for (let i = 0; i < 7; i++) {
     const di = ds[i];
-    if (di.rest || entryOf(mid, di.ds)) continue;
+    if (di.rest || !activeOn(mid, di.ds) || entryOf(mid, di.ds)) continue;
     const src = lw.days?.[mid]?.[fmt(addDays(di.d, -7))];
     if (src?.status !== "work") continue;
     (add[mid] ||= {})[di.ds] = { status: "work", slots: [...src.slots] };
@@ -506,7 +532,7 @@ async function openExport() {
   $("xSub").textContent = weekLabel(S.monday);
   $("xCount").textContent = `전체 ${list.length}명`;
   const miss = [];
-  list.forEach((m) => days().forEach((di) => { if (!isComplete(entryOf(m.id, di.ds), di)) miss.push(`${m.name} ${di.d.getDate()}일(${di.wd})`); }));
+  list.forEach((m) => days().forEach((di) => { if (activeOn(m.id, di.ds) && !isComplete(entryOf(m.id, di.ds), di)) miss.push(`${m.name} ${di.d.getDate()}일(${di.wd})`); }));
   $("xWarn").hidden = !miss.length;
   $("xWarn").textContent = `⚠ 미입력 ${miss.length}건: ${miss.slice(0, 6).join(", ")}${miss.length > 6 ? " 외" : ""} — 그래도 출력하면 빈칸으로 나갑니다`;
   $("mExport").hidden = false;
