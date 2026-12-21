@@ -2,8 +2,11 @@
 import { S, esc, toast, partName, sortMembers, rosterNow, render, loadBase, pinHash } from "./app.js";
 import { DELETE } from "../../shared/store.js";
 import { pruneFutureInv } from "./inventory.js";
-import { WD, parse, weekId, weekLabel, fmt } from "./date.js";
+import { WD, parse, weekId, weekLabel, fmt, addDays } from "./date.js";
 const today = () => fmt(new Date());
+// leftAt = 빠지는 날(그날부터 안 보임) = 마지막 근무일 다음 날
+const nextDay = (ds) => fmt(addDays(parse(ds), 1));
+const prevDay = (ds) => fmt(addDays(parse(ds), -1));
 
 // 1회용 임시 PIN: 0000 같은 공용 번호 대신 사람마다 무작위 4자리 (관리자만 한 번 보고 본인에게 전달)
 async function issuePin(id) {
@@ -37,7 +40,7 @@ function members() {
   const list = sortMembers(S.members);
   const partOpts = (sel) => S.settings.parts.map((p) => `<option value="${p.id}" ${p.id === sel ? "selected" : ""}>${esc(p.name)}</option>`).join("");
   $("aBody").innerHTML = `
-  <table class="atbl"><thead><tr><th>순서</th><th>이름</th><th>파트</th><th>상태</th><th>PIN</th><th></th></tr></thead><tbody>
+  <table class="atbl"><thead><tr><th>순서</th><th>이름</th><th>파트</th><th>상태</th><th>입사일</th><th>마지막 근무일</th><th>PIN</th><th></th></tr></thead><tbody>
   ${list.map((m) => {
     const pin = (m.lockUntil || 0) > Date.now() ? `<span class="tag red">잠김(5분)</span>` : !m.pinHash ? `<span class="tag red">0000 · 재발급 권장</span>` : m.pinTemp ? `<span class="tag">임시 PIN 발급됨</span>` : `<span class="tag blue">설정됨</span>`;
     return `<tr data-id="${m.id}">
@@ -45,34 +48,41 @@ function members() {
       <td><input data-f="name" value="${esc(m.name)}"></td>
       <td><select data-f="partId">${partOpts(m.partId)}</select></td>
       <td><select data-f="status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${(m.status ?? "active") === k ? "selected" : ""}>${v}</option>`).join("")}</select></td>
+      <td><input type="date" class="dt" data-f="joinedAt" value="${m.joinedAt || ""}" title="이 날부터 주간 일정에 나옵니다 (비우면 처음부터)"></td>
+      <td>${(m.status ?? "active") === "active" ? `<span class="muted">재직</span>` : `<input type="date" class="dt" data-f="lastDay" value="${m.leftAt ? prevDay(m.leftAt) : ""}" title="이 날까지 주간 일정에 보이고 다음 날부터 빠집니다">`}</td>
       <td>${pin}</td>
       <td style="white-space:nowrap"><button class="btn sm" data-a="pin">PIN 재발급</button> <button class="btn sm danger" data-a="del">삭제</button></td></tr>`;
-  }).join("") || `<tr><td colspan="6" class="muted" style="padding:16px">아직 없습니다. 아래에서 추가하세요.</td></tr>`}
+  }).join("") || `<tr><td colspan="8" class="muted" style="padding:16px">아직 없습니다. 아래에서 추가하세요.</td></tr>`}
   </tbody></table>
   <div class="arow"><input id="nName" placeholder="이름"><select id="nPart">${partOpts()}</select><button class="btn pri" id="nAdd">＋ 추가</button></div>
   <div class="lbl">붙여넣기로 한꺼번에 등록 (한 줄에 "파트, 이름" · 없는 파트는 자동 생성)</div>
   <textarea id="bulk" rows="4" placeholder="파트장, 홍길동&#10;혼수, 김철수&#10;혼수, 이영희"></textarea>
   <div class="arow"><button class="btn" id="bulkAdd">일괄 등록</button></div>
-  <div class="hint">· 순서·이름·파트·상태는 바꾸면 바로 저장됩니다. 상태를 휴직/전출로 바꾸면 명단에서 빠지고 지난 기록은 남습니다.<br>
+  <div class="hint">· 순서·이름·파트·상태는 바꾸면 바로 저장됩니다.<br>
+  · <b>입사일</b>: 이 날부터 주간 일정에 나옵니다. 추가한 날로 자동 기록되며, 지난 날짜로 바꾸면 소급 입력할 수 있습니다.<br>
+  · <b>마지막 근무일</b>: 상태를 휴직·전출로 바꾸면 오늘로 기록됩니다. 그날까지는 표에 보이고 다음 날부터 빠집니다. 날짜가 다르면 바로 고치세요. 지난 기록은 지워지지 않습니다.<br>
   · 이미 입력이 시작된 주차는 그 주 명단이 고정됩니다. 이번 주에 바로 반영하려면 [주차 관리] 탭의 "명단 다시 반영"을 누르세요.<br>
   · PIN 재발급 → 사람마다 다른 임시 PIN(4자리)이 한 번 표시됩니다. 본인에게 알려주면 처음 들어올 때 새 PIN으로 바꿉니다.<br>
-  · "0000 · 재발급 권장"인 사람은 아직 공용 번호 0000으로 들어올 수 있어 다른 사람이 먼저 PIN을 정할 수 있습니다. 재발급해 주세요.</div>`;
+  · PIN은 다른 사람 이름으로 잘못 들어가는 실수를 막는 장치이며, 보안 장치는 아닙니다. "0000 · 재발급 권장"인 사람은 재발급해 주세요.</div>`;
 
   $("aBody").onchange = async (ev) => {
     const el = ev.target.closest("[data-f]"); const tr = ev.target.closest("tr[data-id]");
     if (!el || !tr) return;
-    const v = el.dataset.f === "order" ? Number(el.value) : el.value.trim();
-    if (el.dataset.f === "name" && !v) return toast("이름을 비울 수 없어요");
-    const patch = { [el.dataset.f]: v };
-    // 상태가 바뀌면 빠진 날 기록 → 그날부터 주간 일정에 안 보임 (복귀하면 기록 지움)
-    if (el.dataset.f === "status") {
-      const cur = S.members.find((m) => m.id === tr.dataset.id);
-      if (v !== "active" && (cur?.status ?? "active") === "active") patch.leftAt = today();
+    const f = el.dataset.f;
+    const v = f === "order" ? Number(el.value) : el.value.trim();
+    if (f === "name" && !v) return toast("이름을 비울 수 없어요");
+    let patch = { [f]: v };
+    const cur = S.members.find((m) => m.id === tr.dataset.id);
+    if (f === "joinedAt") patch = { joinedAt: v || DELETE };
+    if (f === "lastDay") { if (!v) return toast("마지막 근무일을 비울 수 없어요"); patch = { leftAt: nextDay(v) }; }
+    // 휴직·전출로 바꾸면 마지막 근무일 = 오늘(그날까지 보임) · 복귀하면 기록 지움
+    if (f === "status") {
+      if (v !== "active" && (cur?.status ?? "active") === "active") patch.leftAt = nextDay(today());
       if (v === "active") patch.leftAt = DELETE;
     }
     await S.store.set(`members/${tr.dataset.id}`, patch);
-    if (el.dataset.f === "status" && v !== "active") await pruneFutureInv(tr.dataset.id); // 재고조사 반장: 이번 달 이후 배정에서 뺌
-    toast("저장했습니다"); refresh();
+    if ((f === "status" && v !== "active") || f === "lastDay") await pruneFutureInv(tr.dataset.id); // 재고조사 반장: 아직 안 한 달만 정리
+    toast(f === "status" && v !== "active" ? "저장했습니다 · 마지막 근무일이 오늘로 기록됐어요 (다르면 고치세요)" : "저장했습니다"); refresh();
   };
   $("aBody").onclick = async (ev) => {
     const b = ev.target.closest("button"); if (!b) return;
@@ -88,7 +98,7 @@ function members() {
       const m = S.members.find((x) => x.id === tr.dataset.id);
       if (!confirm(`${m.name} 님을 삭제할까요?\n(보통은 상태를 '전출·퇴사'로 바꾸는 걸 권장합니다. 지난 주차 기록은 남습니다)`)) return;
       // 삭제해도 지난 일정은 남도록 이름·파트·빠진 날을 남겨 둠
-      const leftAt = (m.status ?? "active") === "active" ? today() : m.leftAt || today();
+      const leftAt = (m.status ?? "active") === "active" ? nextDay(today()) : m.leftAt || nextDay(today()); // 마지막 근무일 = 오늘
       await S.store.set("settings/main", { left: { [m.id]: { name: m.name, partId: m.partId, leftAt } } });
       await S.store.del(`members/${m.id}`); await pruneFutureInv(m.id); refresh();
     }
@@ -193,13 +203,34 @@ function holidays() {
 
 // 전체 데이터를 JSON 파일로 내려받기 (PIN 정보는 제외)
 async function backup() {
-  const [settings, members, credits, weeks] = await Promise.all([S.store.get("settings/main"), S.store.list("members"), S.store.list("credits"), S.store.list("weeks")]);
+  const [settings, members, credits, weeks, inventory] = await Promise.all([S.store.get("settings/main"), S.store.list("members"), S.store.list("credits"), S.store.list("weeks"), S.store.list("inventory")]);
   const clean = members.map(({ pinHash: _h, ...m }) => m);
-  const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), settings, members: clean, credits, weeks }, null, 2)], { type: "application/json" });
+  const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), settings, members: clean, credits, weeks, inventory }, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = `주간일정_백업_${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
+}
+
+// 옛 대체휴무 장부(기능 삭제 전 기록) · 읽기 전용 요약
+async function oldCredits() {
+  const list = await S.store.list("credits").catch(() => []);
+  if (!list.length) return "";
+  const by = {};
+  for (const c of list) {
+    const r = (by[c.memberId] ||= { earn: 0, used: 0, adv: 0, last: "" });
+    if (c.advance) { if (!c.settledBy) r.adv += Number(c.amount || 1); }
+    else { r.earn += Number(c.amount || 0); if (c.usedOn) r.used += Number(c.amount || 0); }
+    if ((c.date || "") > r.last) r.last = c.date;
+  }
+  const name = (id) => S.members.find((m) => m.id === id)?.name || S.settings.left?.[id]?.name || "(삭제된 사원)";
+  const n = (x) => (Number.isInteger(x) ? x : x.toFixed(1));
+  const rows = Object.entries(by).map(([id, r]) => ({ id, ...r, bal: r.earn - r.used - r.adv })).sort((a, b) => b.bal - a.bal);
+  return `<h4 class="asub">🗂 옛 대체휴무 장부 <span class="muted">읽기 전용 · 기능 삭제 전 기록</span></h4>
+  <table class="atbl"><thead><tr><th>이름</th><th>적립</th><th>사용</th><th>먼저 쉼(미정산)</th><th>남은 일수</th><th>마지막 기록</th></tr></thead><tbody>
+  ${rows.map((r) => `<tr><td>${esc(name(r.id))}</td><td>${n(r.earn)}</td><td>${n(r.used)}</td><td>${n(r.adv)}</td><td><b style="color:${r.bal < 0 ? "#c03030" : r.bal > 0 ? "#1f5fa8" : "inherit"}">${n(r.bal)}</b></td><td>${esc(r.last || "")}</td></tr>`).join("")}
+  </tbody></table>
+  <div class="hint">대체휴무 자동 계산은 없어졌습니다. 이 표는 그 전에 쌓인 기록을 보여 주기만 합니다. 남은 일수를 다른 곳에 옮겨 적은 뒤 정리하세요.</div>`;
 }
 
 /* ── 주차 관리 ── */
@@ -215,12 +246,14 @@ function week() {
   <div class="hint">· 이번 주와 앞으로의 주차는 항상 현재 구성원 기준으로 보입니다 (새로 등록한 사원도 바로 입력 가능).<br>
   · 지난 주차는 그 주의 명단 그대로 남습니다. 지난 주차 명단을 지금 구성원으로 바꾸려면 "명단 다시 반영"을 누르세요.</div>
   <div class="lbl">백업</div>
-  <div class="arow"><button class="btn" id="wBackup">⬇ 전체 백업 (JSON)</button><span class="muted">구성원·대체휴무·모든 주차 일정 · 한 달에 한 번 정도 받아두세요</span></div>
+  <div class="arow"><button class="btn" id="wBackup">⬇ 전체 백업 (JSON)</button><span class="muted">구성원·모든 주차 일정·재고조사 반장·옛 대체휴무 기록 · 한 달에 한 번 정도 받아두세요</span></div>
   <div class="lbl">비밀번호 관리</div>
   <div class="hint">· <b>팀 비번 변경</b>: Firebase 콘솔 → Authentication → 사용자 → 팀 계정 → 비밀번호 재설정<br>
   · <b>관리자 비번 분실</b>: 로그인 화면 → 관리자 로그인 → "비밀번호를 잊었어요"<br>
   · <b>사원 PIN 분실·잠김</b>: [구성원] 탭 → PIN 재발급 (5번 틀리면 5분 뒤 자동으로 풀림)</div>`;
   $("aBody").onchange = null;
+  // 옛 대체휴무 장부가 남아 있으면 맨 아래에 읽기 전용으로
+  oldCredits().then((h) => { if (h && tab === "week") $("aBody").insertAdjacentHTML("beforeend", h); }).catch(() => {});
   $("aBody").onclick = async (ev) => {
     const b = ev.target.closest("button"); if (!b) return;
     const wid = weekId(S.monday);

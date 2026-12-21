@@ -25,9 +25,9 @@ const partColor = (pid) => { const i = S.settings.parts.findIndex((p) => p.id ==
 function resolve(doc, y, m, k) {
   const raw = doc?.months?.[m]?.[k];
   if (!raw?.id) return null;
-  if (isPastMonth(y, m)) return raw;
+  if (doneMonth(doc, y, m)) return raw; // 이미 끝난 재고조사(지난 달 또는 재고조사일이 지남) = 당시 그대로
   const cur = S.members.find((x) => x.id === raw.id && (x.status ?? "active") === "active");
-  return cur ? { id: cur.id, name: cur.name, partId: cur.partId, partName: partName(cur.partId), store: raw.store || "" } : null;
+  return cur ? { id: cur.id, name: cur.name, partId: cur.partId, partName: partName(cur.partId), store: raw.store || "", by: raw.by } : null;
 }
 const WDK = "일월화수목금토";
 const fmtDay = (d) => { const x = new Date(d + "T00:00:00"); return isNaN(x) ? "" : `${x.getMonth() + 1}/${x.getDate()} (${WDK[x.getDay()]})`; };
@@ -66,7 +66,7 @@ export async function pruneFutureInv(mid) {
     for (const d of await S.store.list("inventory")) {
       const y = Number(d.id); if (!(y >= cy)) continue;
       const patch = {};
-      for (const [m, v] of Object.entries(d.months || {})) for (const k of ALLK) if (v?.[k]?.id === mid && !isPastMonth(y, Number(m))) (patch[m] ||= {})[k] = DELETE;
+      for (const [m, v] of Object.entries(d.months || {})) for (const k of ALLK) if (v?.[k]?.id === mid && !doneMonth(d, y, Number(m))) (patch[m] ||= {})[k] = DELETE; // 끝난 재고조사는 보관
       if (Object.keys(patch).length) await S.store.set(`inventory/${y}`, { months: patch });
     }
   } catch (e) { console.warn("inventory prune", e); }
@@ -107,7 +107,8 @@ function body(forExport = false) {
       if (pc[x.partId] > 1) w = `<i class="w r">같은 파트</i>`;
       else if ((cnt[x.id]?.months || []).some((mm) => Math.abs(mm - m) === 1)) w = `<i class="w o">연속</i>`;
       const st = x.store ? `<em class="ivst">📍 ${esc(x.store)}</em>` : adm ? `<em class="ivst none">📍 매장 미정</em>` : "";
-      return `<div class="ivs${adm ? " ed" : ""}" style="--pc:${partColor(x.partId)}"${at}><b>${esc(x.name)}</b><span>${esc(x.partName)}</span>${w}${st}</div>`;
+      const byT = doc.months?.[m]?.[k]?.by ? ` title="입력: ${esc(doc.months[m][k].by)}"` : "";
+      return `<div class="ivs${adm ? " ed" : ""}" style="--pc:${partColor(x.partId)}"${at}${byT}><b>${esc(x.name)}</b><span>${esc(x.partName)}</span>${w}${st}</div>`;
     };
     const dTxt = date ? fmtDay(date) : "";
     const dt = adm
@@ -205,7 +206,7 @@ function openPick(m, k) {
 function candidates(m) {
   const y = INV.year;
   const list = rosterNow().map((x) => ({ ...x, tag: "" }));
-  if (!isPastMonth(y, m)) return list;
+  if (!doneMonth(INV.doc, y, m)) return list;
   const ids = new Set(list.map((x) => x.id));
   S.members.filter((x) => (x.status ?? "active") !== "active" && !ids.has(x.id)).forEach((x) => { list.push({ id: x.id, name: x.name, partId: x.partId, partName: partName(x.partId), tag: x.status === "leave" ? "휴직" : "퇴사" }); ids.add(x.id); });
   for (const d of [INV.doc, INV.prev]) for (const v of Object.values(d?.months || {})) for (const k of ALLK) {
@@ -215,7 +216,7 @@ function candidates(m) {
 }
 function drawPick() {
   const { m, k } = INV.pick, y = INV.year;
-  const past = isPastMonth(y, m);
+  const past = doneMonth(INV.doc, y, m);
   const others = keysOf(INV.doc, m).filter((kk) => kk !== k).map((kk) => resolve(INV.doc, y, m, kk)).filter(Boolean);
   const cur = resolve(INV.doc, y, m, k);
   const cnt = countsOf(INV.doc, y);
@@ -231,6 +232,8 @@ function drawPick() {
   $("ivSub").textContent = others.length
     ? `이미 지정: ${others.map((x) => `${x.name}(${x.partName})`).join(", ")} · 같은 파트도 고를 수 있지만 경고가 표시돼요`
     : "같은 달 반장은 되도록 다른 파트로 정합니다 (같은 파트도 선택 가능)";
+  const lastBy = INV.doc.months?.[m]?.[k]?.by;
+  if (lastBy) $("ivSub").textContent += ` · 마지막 입력: ${lastBy}`;
   const btn = (x) => {
     const c = cnt[x.id]?.months.length || 0;
     const dis = blocked(x);
@@ -332,7 +335,7 @@ export function bindInv() {
     const others = keysOf(INV.doc, m).filter((kk) => kk !== k).map((kk) => resolve(INV.doc, INV.year, m, kk)).filter(Boolean);
     if (others.some((o) => o.id === x.id)) return toast("이미 이 달에 지정된 사람입니다");
     const store = $("ivStoreIn").value.trim();
-    if (await save({ [m]: { [k]: { id: x.id, name: x.name, partId: x.partId, partName: x.partName, store: store || DELETE } } })) {
+    if (await save({ [m]: { [k]: { id: x.id, name: x.name, partId: x.partId, partName: x.partName, store: store || DELETE, by: who() } } })) {
       $("mInv").hidden = true; INV.pick = null; toast(`${m}월 반장: ${x.name}${store ? ` · ${store}` : ""}`);
     }
   }
@@ -341,7 +344,7 @@ export function bindInv() {
     const { m, k } = INV.pick;
     if (!resolve(INV.doc, INV.year, m, k)) return toast("담당을 먼저 고르세요");
     const store = $("ivStoreIn").value.trim();
-    if (await save({ [m]: { [k]: { store: store || DELETE } } })) { $("mInv").hidden = true; INV.pick = null; toast(store ? `매장 저장: ${store}` : "매장을 지웠습니다"); }
+    if (await save({ [m]: { [k]: { store: store || DELETE, by: who() } } })) { $("mInv").hidden = true; INV.pick = null; toast(store ? `매장 저장: ${store}` : "매장을 지웠습니다"); }
   };
   // ✕: 입력칸 비우기 + 이미 저장된 매장이 있으면 바로 지움
   $("ivStoreX").onclick = async () => {

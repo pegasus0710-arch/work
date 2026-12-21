@@ -11,7 +11,7 @@ export async function createStore(app) {
   return DEMO_MODE ? localStore(app) : await firebaseStore(app);
 }
 
-const withTimeout = (p) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error("저장 응답이 없습니다. 인터넷 연결을 확인하세요"), { code: "timeout" })), SAVE_TIMEOUT))]);
+const withTimeout = (p) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error("응답이 늦습니다 · 연결되면 저장될 수 있으니 잠시 뒤 새로고침해 확인하세요"), { code: "timeout" })), SAVE_TIMEOUT))]);
 const requireOnline = () => { if (!navigator.onLine) throw Object.assign(new Error("인터넷에 연결돼 있지 않습니다"), { code: "offline" }); };
 
 /* ───────────── Firebase ───────────── */
