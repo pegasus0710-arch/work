@@ -689,6 +689,7 @@ async function pinStep(m, pin) {
 }
 function enterAs(mid, viewOnly = false) {
   S.me = mid; S.viewOnly = viewOnly;
+  $("pinSheet").hidden = true; W.pin = ""; // PIN 창 닫기 (열린 채 남으면 숫자 키를 계속 가로챔)
   ssSet("weekly:me", mid); ssSet("weekly:view", viewOnly ? "1" : null);
   $("pinErr").textContent = "";
   S.filter = "all"; S.inputMode = false; // 평소엔 전원 보기 · [일정 입력]을 눌러야 본인 것만 편집
@@ -774,7 +775,9 @@ function bind() {
   $("pinCancel").onclick = closePin;
   // PC: 키보드 숫자·백스페이스로 PIN 입력
   document.addEventListener("keydown", (ev) => {
-    if ($("pinSheet").hidden || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    // 이름 고르기 화면에서 PIN 창이 열려 있을 때만 · 글자 입력칸에서는 절대 가로채지 않음
+    if ($("scrWho").hidden || $("pinSheet").hidden || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (ev.target.closest?.("input, textarea, select, [contenteditable]")) return;
     let k = null;
     if (/^[0-9]$/.test(ev.key)) k = ev.key; else if (ev.key === "Backspace") k = "⌫";
     if (!k) return;
