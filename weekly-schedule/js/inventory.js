@@ -1,6 +1,6 @@
 // 재고조사 반장 — 연도별 · 월 2명 · 한 달 2명은 다른 파트 · 담당별 연간 합계
 // 지난 달: 배정 당시 이름·파트 그대로 보관 / 이번 달·앞으로: 현재 직원 정보로 표시, 퇴사·삭제되면 빠짐
-import { S, esc, toast, rosterNow, partName, fontEmbedCSS, dayInfo } from "./app.js";
+import { S, esc, toast, rosterNow, partName, fontEmbedCSS, dayInfo, partColor } from "./app.js";
 import { DELETE } from "../../shared/store.js";
 
 const $ = (id) => document.getElementById(id);
@@ -10,7 +10,6 @@ const MAXN = ALLK.length;
 // 그달 자리 수: 저장된 n(기본 2) 또는 실제로 채워진 마지막 자리까지
 const nOf = (doc, m) => { const v = doc?.months?.[m] || {}; let last = 0; ALLK.forEach((k, i) => { if (v[k]?.id) last = i + 1; }); return Math.min(MAXN, Math.max(2, v.n || 2, last)); };
 const keysOf = (doc, m) => ALLK.slice(0, nOf(doc, m));
-const PCOL = ["#6b7fd7", "#e0894a", "#3fa37a", "#c0569b", "#3a9fc0", "#9a7b3c", "#7a6fd0", "#d06a6a"];
 
 export const INV = { year: new Date().getFullYear(), doc: {}, prev: {}, off: null, pick: null, prevCache: {}, tab: "year", all: null, allT: 0 };
 
@@ -19,7 +18,6 @@ export const isPastMonth = (y, m) => y * 12 + (m - 1) < nowYM(); // m: 1~12
 // 누구나 수정 가능 (보기 전용 접속만 제외)
 const canEdit = () => !S.viewOnly && (S.role === "admin" || !!S.me);
 const who = () => S.role === "admin" ? "관리자" : (S.members.find((m) => m.id === S.me)?.name ?? "");
-const partColor = (pid) => { const i = S.settings.parts.findIndex((p) => p.id === pid); return PCOL[(i < 0 ? 7 : i) % PCOL.length]; };
 
 // 칸에 실제로 보일 사람 (지난 달은 저장된 그대로, 앞으로는 현재 재직자만)
 function resolve(doc, y, m, k) {
@@ -29,6 +27,8 @@ function resolve(doc, y, m, k) {
   const cur = S.members.find((x) => x.id === raw.id && (x.status ?? "active") === "active");
   return cur ? { id: cur.id, name: cur.name, partId: cur.partId, partName: partName(cur.partId), store: raw.store || "", by: raw.by } : null;
 }
+const PIN = `<svg class="pn" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>`;
+const CALI = `<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>`;
 const WDK = "일월화수목금토";
 const fmtDay = (d) => { const x = new Date(d + "T00:00:00"); return isNaN(x) ? "" : `${x.getMonth() + 1}/${x.getDate()} (${WDK[x.getDay()]})`; };
 const todayStr = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; };
@@ -102,20 +102,20 @@ function body(forExport = false) {
     const slot = (k, i) => {
       const x = p[i];
       const at = adm ? ` data-pick="${m}:${k}"` : "";
-      if (!x) return `<div class="ivs empty${adm ? " ed" : ""}"${at}>${adm ? "＋ 선택" : "—"}</div>`;
+      if (!x) return `<div class="ivs empty${adm ? " ed" : ""}"${at}>${adm ? "＋ 반장 선택" : "—"}</div>`;
       let w = "";
       if (pc[x.partId] > 1) w = `<i class="w r">같은 파트</i>`;
       else if ((cnt[x.id]?.months || []).some((mm) => Math.abs(mm - m) === 1)) w = `<i class="w o">연속</i>`;
-      const st = x.store ? `<em class="ivst">📍 ${esc(x.store)}</em>` : adm ? `<em class="ivst none">📍 매장 미정</em>` : "";
+      const st = x.store ? `<em class="ivst">${PIN}${esc(x.store)}</em>` : adm ? `<em class="ivst none">${PIN}매장 미정</em>` : "";
       const byT = doc.months?.[m]?.[k]?.by ? ` title="입력: ${esc(doc.months[m][k].by)}"` : "";
       return `<div class="ivs${adm ? " ed" : ""}" style="--pc:${partColor(x.partId)}"${at}${byT}><b>${esc(x.name)}</b><span>${esc(x.partName)}</span>${w}${st}</div>`;
     };
     const dTxt = date ? fmtDay(date) : "";
     const dt = adm
-      ? `<button class="ivdate${date ? "" : " none"}" data-dpick="${m}">📅 ${dTxt || "날짜 선택"}</button>`
+      ? `<button class="ivdate${date ? "" : " none"}" data-dpick="${m}">${CALI}${dTxt || "재고조사일"}</button>`
       : `<small class="ivdtxt">${dTxt}</small>`;
     const lastEmpty = ks.length > 2 && !p[ks.length - 1];
-    const tools = adm ? `<div class="ivtools">${ks.length < MAXN ? `<button data-n="${m}:1">＋ 인원 추가</button>` : ""}${lastEmpty ? `<button data-n="${m}:-1">－ 줄이기</button>` : ""}</div>` : "";
+    const tools = adm ? `<div class="ivtools">${ks.length < MAXN ? `<button data-n="${m}:1">＋ 반장 추가</button>` : ""}${lastEmpty ? `<button data-n="${m}:-1">－ 빈 자리 빼기</button>` : ""}</div>` : "";
     cards.push(`<div class="ivm${same ? " bad" : ""}${curM && !forExport ? " cur" : ""}${past && !forExport ? " past" : ""}"><div class="ivmh"><b>${m}월</b>${ks.length > 2 ? `<em>${ks.length}명</em>` : ""}${dt}</div>${ks.map(slot).join("")}${tools}</div>`);
   }
 
@@ -136,10 +136,10 @@ function body(forExport = false) {
     ${forExport ? `<div class="ivyr">${y}년 재고조사 반장</div>` : `<div class="ivyr"><button data-y="-1" ${y <= MIN_YEAR ? "disabled" : ""}>◀</button>${y}년 재고조사 반장<button data-y="1" ${y >= cy + 2 ? "disabled" : ""}>▶</button></div>`}
     <span class="ivprog">배정 <b>${filled}</b> / ${total}</span>
     <div class="ivrule">${n}명 · ${total}자리 → <b>${goal}</b> · 한 달 기본 2명, <b>되도록 다른 파트</b></div>
-    ${forExport ? "" : `<button class="btn ivx" id="ivExport">⬇ 이미지</button>`}
+    ${forExport ? "" : `<button class="btn ivx" id="ivExport">이미지 저장</button>`}
   </div>
   <div class="ivlg">${parts.map(([id, nm]) => `<span><span class="pd" style="background:${partColor(id)}"></span>${esc(nm)}</span>`).join("")}
-    <span><i class="w r">같은 파트</i> 한 달에 같은 파트</span><span><i class="w o">연속</i> 앞뒤 달에도 참여</span><span>📍 담당 매장</span>
+    <span><i class="w r">같은 파트</i> 한 달에 같은 파트</span><span><i class="w o">연속</i> 앞뒤 달에도 참여</span><span>${PIN}담당 매장</span>
     ${forExport ? "" : `<span class="r">${adm ? "누구나 수정 가능 · 칸을 눌러 사람·매장 지정" : "보기 전용 접속 · 이름을 골라 들어오면 수정할 수 있어요"}${doc.updatedBy ? ` · 마지막 수정 ${esc(doc.updatedBy)}` : ""}</span>`}</div>
   <div class="ivwrap"><div class="ivgrid">${cards.join("")}</div>
     <div class="ivside"><h3>담당별 연간 참여 합계</h3><p>${y}년 입력 기준 · 합계 = 참여(지난 달) + 예정 · 목표 ${tgtMin === tgtMax ? `${tgtMin}회` : `${tgtMin}~${tgtMax}회`} · 빨간 줄 = 목표 미만</p>
@@ -147,7 +147,7 @@ function body(forExport = false) {
       <div class="ivsum"><div>목표 미만<b style="color:${under ? "#c03030" : "inherit"}">${under}명</b></div><div>최다<b>${maxC}회</b></div><div>남은 자리<b>${total - filled}</b></div></div></div></div>`;
 }
 
-const tabs = () => `<div class="ivtabs"><button data-tab="year" class="${INV.tab === "year" ? "on" : ""}">📅 연간 배정</button><button data-tab="hist" class="${INV.tab === "hist" ? "on" : ""}">📋 지난 기록</button></div>`;
+const tabs = () => `<div class="ivtabs"><button data-tab="year" class="${INV.tab === "year" ? "on" : ""}">연간 배정</button><button data-tab="hist" class="${INV.tab === "hist" ? "on" : ""}">지난 기록</button></div>`;
 
 // 지난 기록: 모든 연도, 지난 달(또는 재고조사일이 지난 달), 최신순
 async function loadAll(force = false) {
@@ -175,7 +175,7 @@ function history() {
   let lastY = null;
   const body = rows.map((r) => {
     const yh = r.y !== lastY ? `<tr class="yh"><td colspan="3">${r.y}년</td></tr>` : ""; lastY = r.y;
-    return `${yh}<tr><td class="hm"><b>${r.m}월</b></td><td class="hd">${fmtD(r.date)}</td><td><div class="hp">${r.ps.map((p) => `<span class="hc" style="--pc:${partColor(p.partId)}"><b>${esc(p.name)}</b><small>${esc(p.partName)}</small>${p.store ? `<em>📍 ${esc(p.store)}</em>` : `<em class="none">매장 미입력</em>`}</span>`).join("") || `<span class="muted">반장 미입력</span>`}</div></td></tr>`;
+    return `${yh}<tr><td class="hm"><b>${r.m}월</b></td><td class="hd">${fmtD(r.date)}</td><td><div class="hp">${r.ps.map((p) => `<span class="hc" style="--pc:${partColor(p.partId)}"><b>${esc(p.name)}</b><small>${esc(p.partName)}</small>${p.store ? `<em>${PIN}${esc(p.store)}</em>` : `<em class="none">매장 미입력</em>`}</span>`).join("") || `<span class="muted">반장 미입력</span>`}</div></td></tr>`;
   }).join("");
   return `${tabs()}<div class="ivhist"><div class="ivhh"><h3>지난 재고조사 기록</h3><span class="muted">재고조사일 · 반장 · 담당 매장 · 최신순</span><button class="btn" data-reload>↻ 새로고침</button></div>
     <table><tr><th>월</th><th>재고조사일</th><th>반장 · 담당 매장</th></tr>${body || `<tr><td colspan="3" class="muted" style="text-align:center;padding:30px">아직 지난 기록이 없습니다</td></tr>`}</table></div>`;
@@ -309,6 +309,8 @@ export function bindInv() {
     const nb = ev.target.closest("[data-n]");
     if (nb && canEdit()) {
       const [m, d] = nb.dataset.n.split(":").map(Number);
+      // 추가: 빈 자리가 있으면 그 자리, 없으면 새 자리로 바로 사람 고르기 (고르지 않고 닫으면 자리도 늘지 않음)
+      if (d > 0) { const k = keysOf(INV.doc, m).find((kk) => !resolve(INV.doc, INV.year, m, kk)) || ALLK[nOf(INV.doc, m)]; if (k) openPick(m, k); return; }
       const cur = nOf(INV.doc, m), nn = Math.max(2, Math.min(MAXN, cur + d));
       save({ [m]: { n: nn === 2 ? DELETE : nn } });
       return;

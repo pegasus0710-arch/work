@@ -214,25 +214,31 @@ function filteredList() {
 export function memberDone(mid) { return days().every((di) => !activeOn(mid, di.ds) || isComplete(entryOf(mid, di.ds), di)); }
 
 /* ───────── 화면 그리기 ───────── */
+// 파트 색: 주간 표·재고조사 반장이 같은 색을 씀
+const PCOL = ["#4c5fd0", "#c2641a", "#1d8a62", "#ab3f8a", "#16799f", "#87661c", "#6a55c4", "#bb4646"];
+export const partColor = (pid) => { const i = S.settings.parts.findIndex((p) => p.id === pid); return PCOL[(i < 0 ? 7 : i) % PCOL.length]; };
 export const isMobile = () => window.matchMedia("(max-width: 760px)").matches;
 const PART_SEP = "\u00b7";
 
 export function render() {
   const ds = days();
   $("wkLabel").textContent = weekLabel(S.monday, true).replace(/ \(W\d+\)/, "");
-  $("wkRange").textContent = `${fmt(ds[0].d)}(${ds[0].wd}) – ${fmt(ds[6].d).slice(5)}(${ds[6].wd})`;
+  $("wkRange").textContent = `${ds[0].d.getFullYear()}년 ${ds[0].d.getMonth() + 1}/${ds[0].d.getDate()} – ${ds[6].d.getMonth() + 1}/${ds[6].d.getDate()}`;
   const r = roster();
   const done = r.filter((m) => memberDone(m.id)).length;
   const miss = r.length - done;
   $("progTxt").innerHTML = `입력 완료 <b>${done}/${r.length}</b>명${miss ? ` ${PART_SEP} <em>미입력 ${miss}명</em>` : ""}`;
   $("progTxt").dataset.m = miss ? `미입력 ${miss}` : "입력 완료";
-  $("lockMsg").hidden = !S.week.locked;
+  $("progBar").style.width = `${r.length ? Math.round((done / r.length) * 100) : 0}%`;
+  const inv = S.view === "inv";
+  $("scrMain").classList.toggle("is-inv", inv); // 재고조사 반장에서는 주간 전용 버튼을 숨김
+  $("lockMsg").hidden = !S.week.locked || inv;
   $("btnAdmin").hidden = S.role !== "admin";
   const canInput = !S.viewOnly && (S.role === "admin" || !!S.me);
   $("btnMine").hidden = !canInput;
   $("btnMine").textContent = S.role === "admin" ? "일정 입력" : "내 일정 입력";
   // 모바일 하단 탭
-  [...$("mNav").children].forEach((b) => b.classList.toggle("on", (b.dataset.mv === "week" && S.view === "week" && !P.open) || (b.dataset.mv === "mine" && P.open)));
+  [...$("mNav").children].forEach((b) => b.classList.toggle("on", (b.dataset.mv === "week" && !inv && !P.open) || (b.dataset.mv === "inv" && inv && !P.open) || (b.dataset.mv === "mine" && P.open)));
   $("mNav").querySelector('[data-mv="mine"]').hidden = !canInput;
   $("moreAdmin").hidden = S.role !== "admin";
   $("moreWho").textContent = S.role === "admin" ? "관리자" : S.viewOnly ? "보기 전용" : (S.members.find((m) => m.id === S.me)?.name ?? "");
@@ -244,14 +250,14 @@ export function render() {
   const cnt = (pid) => r.filter((m) => m.partId === pid).length;
   const chips = [["all", `전체 ${r.length}`], ...parts.map(([id, n]) => [`part:${id}`, `${n} ${cnt(id)}`])];
   if (!chips.some(([k]) => k === S.filter)) S.filter = "all";
-  $("filterChips").innerHTML = chips.map(([k, n]) => `<button data-f="${esc(k)}" class="${S.filter === k ? "on" : ""}">${esc(n)}</button>`).join("");
+  $("filterChips").innerHTML = chips.map(([k, n]) => `<button data-f="${esc(k)}" class="${S.filter === k ? "on" : ""}">${k === "all" ? "" : `<i style="background:${partColor(k.slice(5))}"></i>`}${esc(n)}</button>`).join("");
 
   $("viewWeek").hidden = S.view !== "week";
   $("viewDay").hidden = S.view !== "day";
   $("viewMonth").hidden = S.view !== "month";
   $("viewInv").hidden = S.view !== "inv";
   $("bar2").hidden = S.view === "inv";
-  $("btnInv").classList.toggle("on", S.view === "inv");
+  for (const [id, on] of [["btnWeek", !inv], ["btnInv", inv]]) { $(id).classList.toggle("on", on); $(id).setAttribute("aria-current", on ? "page" : "false"); }
   [...$("segView").children].forEach((x) => x.classList.toggle("on", x.dataset.v === S.view));
   if (S.view === "week") $("weekTableWrap").innerHTML = isMobile() ? buildCards(filteredList()) : buildWeek(filteredList());
   else if (S.view === "day") renderDay();
@@ -273,7 +279,7 @@ function dayCells(m, di, mine, ed) {
   if (!e && di.rest) { out.push({ r: 0, span: 4, html: `<td class="rest${td}${edc}" rowspan="4"${at}>휴무</td>` }); return out; }
   if (!e) {
     const past = di.ds <= todayStr();
-    out.push({ r: 0, span: 4, html: `<td class="${past ? "empty" : "blank"}${td}${edc}" rowspan="4"${at}>${past ? "미입력" : ""}</td>` });
+    out.push({ r: 0, span: 4, html: `<td class="${past ? "empty" : "blank"}${td}${edc}" rowspan="4"${at}>${past ? "미입력" : mine && ed ? "＋ 입력" : ""}</td>` });
     return out;
   }
   if (ST[e.status]?.off) { out.push({ r: 0, span: 4, html: `<td class="band ${ST_CLS[e.status] || ""}${td}${edc}" rowspan="4"${at}>${ST[e.status].label}</td>` }); return out; }
@@ -286,7 +292,7 @@ function dayCells(m, di, mine, ed) {
     const span = j - i, v = vals[i];
     const sp = span > 1 ? ` rowspan="${span}"` : "";
     if (v === "\u0000half") out.push({ r: i, span, html: `<td class="half mg${td}${edc}"${sp}${at}>${e.status === "am" ? "오전반차" : "오후반차"}</td>` });
-    else out.push({ r: i, span, html: `<td class="${v ? "" : "miss"}${hw}${span > 1 ? " mg" : ""}${td}${edc}"${sp}${at} title="${esc(v)}">${esc(v)}</td>` });
+    else out.push({ r: i, span, html: `<td class="${!v ? "miss" : v === "사무실" ? "in" : "out"}${hw}${span > 1 ? " mg" : ""}${td}${edc}"${sp}${at} title="${esc(v)}">${esc(v)}</td>` });
     i = j;
   }
   return out;
@@ -321,7 +327,7 @@ function buildWeek(list) {
     seen[m.partId] = (seen[m.partId] || 0) + 1;
     const lastInPart = seen[m.partId] === perPart[m.partId];
     for (let r = 0; r < 4; r++) {
-      let tr = `<tr class="${mine ? "me" : ""}">`;
+      let tr = `<tr class="${mine ? "me" : ""}${r === 0 ? " p0" : ""}" style="--pc:${partColor(m.partId)}">`;
       if (r === 0) {
         if (m.partId !== lastPart) { tr += `<td class="pt" rowspan="${perPart[m.partId] * 5}">${esc(m.partName ?? partName(m.partId))}</td>`; lastPart = m.partId; }
         tr += `<td class="nm${ed ? " ed" : ""}" rowspan="5"${ed ? ` data-m="${esc(m.id)}" tabindex="0"` : ""}>${esc(m.name)}${mine ? `<small>눌러서 입력</small>` : ""}</td>`;
@@ -332,7 +338,7 @@ function buildWeek(list) {
     }
     h.push(`<tr class="nt${mine ? " me" : ""}${lastInPart ? " pend" : ""}"><td class="lb">비고</td>${ds.map((di) => {
       const v = activeOn(m.id, di.ds) ? noteOf(entryOf(m.id, di.ds), di, m.id) : "";
-      return `<td class="${di.ds === today ? "tdy" : ""}" title="${esc(v)}">${esc(v.replace(/\n/g, " · "))}</td>`;
+      return `<td class="${di.ds === today ? "tdy" : ""}${v ? " has" : ""}" title="${esc(v)}">${esc(v.replace(/\n/g, " · "))}</td>`;
     }).join("")}</tr>`);
   }
   if (!list.length) h.push(`<tr><td colspan="10" class="nobody">등록된 구성원이 없습니다${S.role === "admin" ? " · 관리 > 구성원에서 등록하세요" : ""}</td></tr>`);
@@ -363,7 +369,7 @@ function buildCards(list) {
       let tds;
       if (e.status === "am") tds = `<td colspan="2" class="half">오전반차</td><td class="${hw}">${esc(s[2] || "")}</td><td class="${hw}">${esc(s[3] || "")}</td>`;
       else if (e.status === "pm") tds = `<td class="${hw}">${esc(s[0] || "")}</td><td class="${hw}">${esc(s[1] || "")}</td><td colspan="2" class="half">오후반차</td>`;
-      else tds = [0, 1, 2, 3].map((i) => `<td class="${(s[i] || "").trim() ? "" : "miss"}${hw}">${esc(s[i] || "")}</td>`).join("");
+      else tds = [0, 1, 2, 3].map((i) => `<td class="${!(s[i] || "").trim() ? "miss" : s[i].trim() === "사무실" ? "in" : "out"}${hw}">${esc(s[i] || "")}</td>`).join("");
       if (!isComplete(e, di) && di.ds <= today) missN++;
       rows.push(`<tr>${dl}${tds}</tr>`);
       if (note) rows.push(`<tr class="nt"><td></td><td colspan="4">비고 ${PART_SEP} ${esc(note)}</td></tr>`);
@@ -372,7 +378,7 @@ function buildCards(list) {
     const head = isMe && canEdit(m.id)
       ? `<button class="go" data-mine="1">내 일정 입력</button>`
       : missN ? `<span class="mis">미입력 ${missN}일</span>` : "";
-    return `<section class="pc${isMe ? " me" : ""}"><div class="ph"><b>${esc(m.name)}</b><small>${esc(m.partName ?? partName(m.partId))}</small>${head}</div>
+    return `<section class="pc${isMe ? " me" : ""}" style="--pc:${partColor(m.partId)}"><div class="ph"><b>${esc(m.name)}</b><small>${esc(m.partName ?? partName(m.partId))}</small>${head}</div>
       <table class="pt2"><colgroup><col class="cd"><col><col><col><col></colgroup><thead><tr><th>날짜</th><th>출근</th><th>오전</th><th>오후</th><th>퇴근</th></tr></thead><tbody>${rows.join("")}</tbody></table></section>`;
   });
   // 공통사항 한 줄 (있는 날만)
@@ -677,7 +683,7 @@ function showWho() {
   $("whoList").innerHTML = list.map((m) => {
     let t = "";
     if (m.partId !== lastPart) { t = `<div class="ptitle">${esc(partName(m.partId))}</div>`; lastPart = m.partId; }
-    return t + `<button data-id="${esc(m.id)}" class="${W.sel === m.id ? "on" : ""}">${esc(m.name)}<small>${esc(partName(m.partId))}</small></button>`;
+    return t + `<button data-id="${esc(m.id)}" style="--pc:${partColor(m.partId)}" class="${W.sel === m.id ? "on" : ""}">${esc(m.name)}<small>${esc(partName(m.partId))}</small></button>`;
   }).join("") || `<p class="muted" style="grid-column:1/-1">등록된 구성원이 없습니다. 관리자가 먼저 구성원을 등록해야 합니다.</p>`;
   $("pinPad").innerHTML = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"].map((k) => `<button data-k="${k}">${k}</button>`).join("");
   drawPin();
@@ -781,9 +787,9 @@ async function afterAuth(role) {
 /* ───────── 데모 데이터 ───────── */
 async function seedDemo() {
   if (S.settings.parts.length) return;
-  const parts = [{ id: "p1", name: "파트장", order: 1 }, { id: "p2", name: "혼수", order: 2 }, { id: "p3", name: "B2B", order: 3 }];
+  const parts = [{ id: "p1", name: "파트장", order: 1 }, { id: "p2", name: "입주이사", order: 2 }, { id: "p3", name: "혼수", order: 3 }, { id: "p4", name: "SAC", order: 4 }, { id: "p5", name: "B2B", order: 5 }];
   await S.store.set("settings/main", { parts, companyHolidays: {}, places: ["사무실", "주간미팅", "사업장", "세종점", "세종전기", "충주점", "도안점", "율량점", "청주", "오송점", "입주박람회"] });
-  const mem = [["m1", "사원A", "p1"], ["m2", "사원B", "p2"], ["m3", "사원C", "p2"], ["m5", "사원E", "p2"], ["m6", "사원F", "p2"], ["m7", "사원G", "p2"], ["m4", "사원D", "p3"], ["m8", "사원H", "p3"], ["m9", "사원I", "p3"], ["m10", "사원J", "p3"]];
+  const mem = [["m1", "사원A", "p1"], ["m2", "사원B", "p2"], ["m3", "사원C", "p2"], ["m5", "사원E", "p3"], ["m6", "사원F", "p4"], ["m7", "사원G", "p4"], ["m4", "사원D", "p4"], ["m8", "사원H", "p5"], ["m9", "사원I", "p5"], ["m10", "사원J", "p5"]];
   for (const [i, [id, name, partId]] of mem.entries()) await S.store.set(`members/${id}`, { name, partId, order: i + 1, status: "active", pinTemp: true, failCount: 0 });
   const mon = mondayOf(new Date());
   const d = (i) => fmt(addDays(mon, i));
@@ -886,20 +892,22 @@ function bind() {
   bindMonth();
   bindInv();
   $("btnMine").onclick = () => openPanel(S.role === "admin" ? null : S.me);
-  $("btnInv").onclick = () => { closePanel(true); S.view = S.view === "inv" ? "week" : "inv"; render(); if (S.view === "inv") openInv(new Date().getFullYear()); window.scrollTo({ top: 0 }); };
+  const goMain = (v) => { closePanel(true); const was = S.view; S.view = v; render(); if (v === "inv" && was !== "inv") openInv(new Date().getFullYear()); window.scrollTo({ top: 0 }); };
+  $("btnWeek").onclick = () => goMain("week");
+  $("btnInv").onclick = () => goMain("inv");
   $("mNav").onclick = (ev) => {
     const b = ev.target.closest("[data-mv]"); if (!b) return;
     const v = b.dataset.mv;
     if (v === "more") { $("mMore").hidden = false; return; }
     if (v === "mine") { openPanel(S.role === "admin" ? null : S.me); return; }
     if (v === "export") { openExport(); return; }
-    closePanel(true); S.view = "week"; render(); window.scrollTo({ top: 0 });
+    goMain(v);
   };
   $("mMore").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-act]"); if (!b) return;
     $("mMore").hidden = true; closePanel(true);
     ({ day: () => { S.view = "day"; render(); }, month: () => { S.month = null; S.view = "month"; render(); },
-       inv: () => { S.view = "inv"; render(); openInv(new Date().getFullYear()); }, admin: () => $("btnAdmin").click(), user: () => $("btnUser").click() })[b.dataset.act]();
+       admin: () => $("btnAdmin").click(), user: () => $("btnUser").click() })[b.dataset.act]();
     window.scrollTo({ top: 0 });
   });
   $("segView").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; if (b.dataset.v === "month" && S.view !== "month") S.month = null; S.view = b.dataset.v; render(); };
