@@ -1,7 +1,7 @@
 // 주간 일정 앱 서비스워커
 // - 같은 사이트 파일: 항상 최신을 먼저 받아오고(network-first), 인터넷이 끊겼을 때만 저장본 사용
 // - Firebase·외부 CDN 요청은 건드리지 않음
-const CACHE = "weekly-v12";
+const CACHE = "weekly-v13";
 const SHELL = ["./", "./index.html", "./style.css", "./js/app.js", "./js/admin.js", "./js/date.js", "./js/calendar.js", "./js/month.js", "./js/install.js", "./js/inventory.js", "./js/panel.js", "./d2.css", "./manifest.webmanifest",
   "../shared/store.js", "../shared/firebase-config.js", "../shared/holidays/kr.json", "../shared/icons/icon-192.png"];
 

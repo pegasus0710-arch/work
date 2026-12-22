@@ -245,13 +245,6 @@ export function render() {
   $("moreProg").textContent = `${weekLabel(S.monday)} ${PART_SEP} 입력 완료 ${done}/${r.length}명`;
   $("btnUser").textContent = S.role === "admin" ? "관리자" : S.viewOnly ? "보기 전용" : (S.members.find((m) => m.id === S.me)?.name ?? "");
 
-  // 파트 거르기 (인원 수 표시)
-  const parts = [...new Map(r.map((m) => [m.partId, m.partName ?? partName(m.partId)])).entries()];
-  const cnt = (pid) => r.filter((m) => m.partId === pid).length;
-  const chips = [["all", `전체 ${r.length}`], ...parts.map(([id, n]) => [`part:${id}`, `${n} ${cnt(id)}`])];
-  if (!chips.some(([k]) => k === S.filter)) S.filter = "all";
-  $("filterChips").innerHTML = chips.map(([k, n]) => `<button data-f="${esc(k)}" class="${S.filter === k ? "on" : ""}">${k === "all" ? "" : `<i style="background:${partColor(k.slice(5))}"></i>`}${esc(n)}</button>`).join("");
-
   $("viewWeek").hidden = S.view !== "week";
   $("viewDay").hidden = S.view !== "day";
   $("viewMonth").hidden = S.view !== "month";
@@ -906,12 +899,10 @@ function bind() {
   $("mMore").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-act]"); if (!b) return;
     $("mMore").hidden = true; closePanel(true);
-    ({ day: () => { S.view = "day"; render(); }, month: () => { S.month = null; S.view = "month"; render(); },
-       admin: () => $("btnAdmin").click(), user: () => $("btnUser").click() })[b.dataset.act]();
+    ({ admin: () => $("btnAdmin").click(), user: () => $("btnUser").click() })[b.dataset.act]();
     window.scrollTo({ top: 0 });
   });
   $("segView").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; if (b.dataset.v === "month" && S.view !== "month") S.month = null; S.view = b.dataset.v; render(); };
-  $("filterChips").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; S.filter = b.dataset.f; S.monthWho = null; render(); };
   $("dayStrip").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; S.dayIdx = +b.dataset.i; renderDay(); };
   // 표 칸 · 카드 · 일자별: 내 칸(관리자는 누구 칸이든) 누르면 그 날짜로 「내 일정 입력」
   const tableAct = (ev) => {

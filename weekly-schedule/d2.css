@@ -167,7 +167,7 @@ body.panel-open #scrMain .bar2,body.panel-open #scrMain main{margin-right:var(--
   #scrMain .prog{background:none;padding:0;font-size:0}
   #scrMain .prog span::after{content:attr(data-m);font-size:14px;font-weight:700;color:#ffb4a8}
   #scrMain .bar2{padding:8px 10px;background:#fff;border-bottom:1px solid var(--line);gap:8px}
-  #scrMain #segView,#scrMain .lg{display:none}
+  #scrMain .lg{display:none}
   #scrMain .bar2 .seg{overflow-x:auto;scrollbar-width:none;max-width:100%}
   #scrMain .bar2 .seg button{flex:none;height:var(--seg-h)}
   .weekview{padding:0}
@@ -360,4 +360,10 @@ button.ivdate.none{background:rgba(255,255,255,.13);color:#fff;border:1px dashed
   .ivm{padding:0 8px 8px}.ivmh{margin:0 -8px 2px;padding:7px 8px}
   .ivtools{flex-direction:column}.ivtools button{min-height:40px}
   .ivs{padding:8px}
+}
+
+/* v13: 휴대폰 주간·일간·월간 버튼 (파트별 보기는 없앰) */
+@media (max-width:760px){
+  #scrMain #segView{display:flex;width:100%}
+  #scrMain .bar2 #segView button{flex:1;height:44px;font-size:15.5px;font-weight:700}
 }
